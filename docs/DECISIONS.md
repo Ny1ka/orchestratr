@@ -115,3 +115,10 @@ The owner asked that Orchestratr be only the desktop app, with Supabase as the w
 - **The webhook now caps the body while reading it**, not only by Content-Length, closing the gap noted in the M4 review.
 - **The Vercel project was deleted.** The GitHub OAuth app used for sign-in points its homepage at the repository.
 
+## Sign-in in the browser (Dec 20)
+
+Signing in inside the app window meant typing a GitHub password there: no passkeys, no saved login. Now the window only shows the dashboard and GitHub opens in the person's browser.
+
+- **The window keeps the PKCE verifier; the browser only carries the code.** The window starts Supabase's GitHub sign-in without following it (the verifier lands in the window's cookies), picks a random 32-byte handoff id, and opens GitHub in the browser with `redirectTo` set to `/auth/browser?handoff=<id>` on the app's own dashboard. That page holds the one-time code for that id (ten minutes, claimed once, at most 50 waiting, oldest dropped first) and tells the person to go back. The window polls `/auth/browser/claim`, which exchanges the code using the verifier only that window has. A stolen code or a forged landing link is useless without the verifier and the id.
+- **No `orchestratr://` hop for sign-in.** The local dashboard already answers at an address Supabase allows, so the browser lands there directly: no "Open Orchestratr?" prompt, and it doesn't depend on the scheme being registered (unverified on Linux AppImage). The app comes to the front when the window reaches `/auth/browser/done`.
+- **Local development (`ORX_DESKTOP` unset) still signs in in the same tab.**

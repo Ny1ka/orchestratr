@@ -18,3 +18,4 @@ export * from "./scaffolds";
 export * from "./contracts";
 export * from "./spotlight";
 export * from "./setup";
+export * from "./browser-signin";

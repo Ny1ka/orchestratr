@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { APP_SCHEME, type AppConfig, DASHBOARD_ORIGIN, deepLinkFromArgs, deepLinkPath, isExternalSafe, isInAppUrl, parseAppConfig } from "./app-config";
+import { APP_SCHEME, type AppConfig, DASHBOARD_ORIGIN, deepLinkFromArgs, deepLinkPath, isBrowserSignInDone, isExternalSafe, isInAppUrl, parseAppConfig } from "./app-config";
 import { startDashboard } from "./dashboard-server";
 import { isOwnShim, planOrxInstall, PROFILE_LINE, profileFile } from "./orx-install";
 
@@ -26,7 +26,15 @@ function openExternal(url: string): void {
   if (isExternalSafe(url)) void shell.openExternal(url);
 }
 
-function createWindow(config: AppConfig, path: string): BrowserWindow {
+/** After signing in through the browser, the person shouldn't have to go looking for the app. */
+function bringToFront(window: BrowserWindow): void {
+  if (window.isMinimized()) window.restore();
+  if (process.platform === "darwin") app.focus({ steal: true });
+  window.show();
+  window.focus();
+}
+
+function createWindow(path: string): BrowserWindow {
   const window = new BrowserWindow({
     width: 1360,
     height: 880,
@@ -43,7 +51,8 @@ function createWindow(config: AppConfig, path: string): BrowserWindow {
     return { action: "deny" };
   });
   const keepInApp = (event: { preventDefault(): void }, url: string) => {
-    if (isInAppUrl(url, config)) return;
+    if (isBrowserSignInDone(url)) bringToFront(window);
+    if (isInAppUrl(url)) return;
     event.preventDefault();
     openExternal(url);
   };
@@ -189,7 +198,7 @@ if (!app.requestSingleInstanceLock()) {
   if (app.isPackaged) app.setAsDefaultProtocolClient(APP_SCHEME);
 
   const openWindow = (config: AppConfig, path: string) => {
-    mainWindow = createWindow(config, path);
+    mainWindow = createWindow(path);
     mainWindow.on("closed", () => {
       mainWindow = null;
     });

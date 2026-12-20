@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { SignInButton } from "@/components/SignInButton";
+import { signInInBrowser } from "@/lib/browser-signin";
 import { Logo } from "@/components/Logo";
 import { getCurrentUser } from "@/lib/data";
 import { safeNextPath } from "@/lib/env";
@@ -27,7 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             Sign-in did not finish. Try again.
           </p>
         ) : null}
-        <SignInButton next={nextPath} />
+        <SignInButton next={nextPath} inBrowser={signInInBrowser()} />
         <p className="caption m-0 text-muted">Orchestratr reads your GitHub name and avatar. It never stores your code.</p>
       </div>
     </main>

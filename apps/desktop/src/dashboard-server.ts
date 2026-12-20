@@ -59,6 +59,8 @@ export async function startDashboard(config: AppConfig, paths: DashboardPaths): 
       PORT: String(DASHBOARD_PORT),
       HOSTNAME: "127.0.0.1",
       ORX_DASHBOARD_SERVER: server,
+      // Sign-in goes through the person's browser, where their passkey and saved GitHub login work.
+      ORX_DESKTOP: "1",
       NEXT_PUBLIC_SUPABASE_URL: config.supabaseUrl,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: config.supabasePublishableKey,
       NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL: config.downloadUrl ?? "",

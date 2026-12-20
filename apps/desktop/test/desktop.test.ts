@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DASHBOARD_ORIGIN, deepLinkFromArgs, deepLinkPath, isExternalSafe, isInAppUrl, parseAppConfig } from "../src/app-config";
+import { DASHBOARD_ORIGIN, deepLinkFromArgs, deepLinkPath, isBrowserSignInDone, isExternalSafe, isInAppUrl, parseAppConfig } from "../src/app-config";
 import { isOwnShim, planOrxInstall } from "../src/orx-install";
 
 const config = parseAppConfig({
@@ -19,16 +19,20 @@ describe("app config", () => {
     expect(() => parseAppConfig({ supabaseUrl: "https://x.dev" })).toThrow(/supabasePublishableKey/);
   });
 
-  it("keeps the built-in dashboard and sign-in hops in the window, everything else outside", () => {
+  it("keeps only the built-in dashboard in the window, everything else outside", () => {
     expect(DASHBOARD_ORIGIN).toBe("http://127.0.0.1:47616");
-    expect(isInAppUrl("http://127.0.0.1:47616/p/blockstrike", config)).toBe(true);
-    expect(isInAppUrl("http://127.0.0.1:3000/", config)).toBe(false);
-    expect(isInAppUrl("http://localhost:47616/", config)).toBe(false);
-    expect(isInAppUrl("https://abc.supabase.co/auth/v1/authorize?provider=github", config)).toBe(true);
-    expect(isInAppUrl("https://github.com/login/oauth/authorize", config)).toBe(true);
-    expect(isInAppUrl("https://evil.example/phish", config)).toBe(false);
-    expect(isInAppUrl("https://abc.supabase.co.evil.example/", config)).toBe(false);
-    expect(isInAppUrl("file:///etc/passwd", config)).toBe(false);
+    expect(isInAppUrl("http://127.0.0.1:47616/p/blockstrike")).toBe(true);
+    expect(isInAppUrl("http://127.0.0.1:3000/")).toBe(false);
+    expect(isInAppUrl("http://localhost:47616/")).toBe(false);
+    // GitHub and Supabase sign-in pages open in the person's browser, where passkeys work.
+    expect(isInAppUrl("https://abc.supabase.co/auth/v1/authorize?provider=github")).toBe(false);
+    expect(isInAppUrl("https://github.com/login/oauth/authorize")).toBe(false);
+    expect(isInAppUrl("https://evil.example/phish")).toBe(false);
+    expect(isInAppUrl("file:///etc/passwd")).toBe(false);
+    expect(isInAppUrl("not a url")).toBe(false);
+    expect(isBrowserSignInDone("http://127.0.0.1:47616/auth/browser/done?next=%2F")).toBe(true);
+    expect(isBrowserSignInDone("http://127.0.0.1:47616/auth/callback")).toBe(false);
+    expect(isBrowserSignInDone("https://evil.example/auth/browser/done")).toBe(false);
     expect(isExternalSafe("https://docs.github.com")).toBe(true);
     expect(isExternalSafe("javascript:alert(1)")).toBe(false);
     expect(isExternalSafe("file:///Applications")).toBe(false);

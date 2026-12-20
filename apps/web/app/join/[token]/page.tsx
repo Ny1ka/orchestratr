@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { isPlausibleInviteToken, MEMBER_ROLE_LABELS, type MemberRole } from "@orchestratr/core";
 import { SignInButton } from "@/components/SignInButton";
+import { signInInBrowser } from "@/lib/browser-signin";
 import { Logo } from "@/components/Logo";
 import { getCurrentUser } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
@@ -60,7 +61,7 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
                 <p className="caption m-0 text-muted">Signed in as {user.display_name}.</p>
               </>
             ) : (
-              <SignInButton next={`/join/${token}`} />
+              <SignInButton next={`/join/${token}`} inBrowser={signInInBrowser()} />
             )}
           </>
         ) : (

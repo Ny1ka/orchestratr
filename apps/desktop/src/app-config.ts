@@ -34,19 +34,25 @@ export function parseAppConfig(value: unknown): AppConfig {
 }
 
 /**
- * Pages the window may show itself: the dashboard, and the sign-in hops through Supabase and GitHub.
- * Anything else opens in the person's browser.
+ * Pages the window may show itself: the dashboard only. Everything else, GitHub's sign-in included, opens in the
+ * person's browser, where their passkeys and saved logins work.
  */
-export function isInAppUrl(target: string, config: AppConfig): boolean {
-  let url: URL;
+export function isInAppUrl(target: string): boolean {
   try {
-    url = new URL(target);
+    return new URL(target).origin === DASHBOARD_ORIGIN;
   } catch {
     return false;
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
-  const allowed = new Set([DASHBOARD_ORIGIN, new URL(config.supabaseUrl).origin, "https://github.com"]);
-  return allowed.has(url.origin);
+}
+
+/** The window's last stop after a browser sign-in, when the app comes back to the front. */
+export function isBrowserSignInDone(target: string): boolean {
+  try {
+    const url = new URL(target);
+    return url.origin === DASHBOARD_ORIGIN && url.pathname === "/auth/browser/done";
+  } catch {
+    return false;
+  }
 }
 
 /** Links the app hands to the system browser. Never file:, javascript: or custom schemes. */

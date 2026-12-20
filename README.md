@@ -134,7 +134,7 @@ Owners connect GitHub (install the Orchestratr GitHub App and see whether branch
 
 ### Sign in
 
-GitHub only. Invite links open a join page that shows the project and role before you accept.
+GitHub only. **Continue with GitHub in your browser** opens your default browser, so your passkey and saved GitHub login work; the app signs itself in once you finish there. Invite links open a join page that shows the project and role before you accept.
 
 ![Sign-in page with Continue with GitHub](docs/screenshots/sign-in.png)
 
@@ -179,7 +179,7 @@ Studio work that can't merge as text goes in exclusive asset areas. Add `Assets/
 
 ## The desktop app
 
-`apps/desktop` is an Electron app. It carries the dashboard (`apps/web`, built as a self-contained Next.js server) and runs it on `127.0.0.1:47616`, reachable only from the same computer, in its own window. It bundles its own Node, so friends install nothing else. On first launch it writes an `orx` launcher to `~/.local/bin` (macOS, Linux) or `%LOCALAPPDATA%\Orchestratr\bin` (Windows), pointed at your Supabase project, and asks before adding that folder to the PATH. **File > Install the orx command…** does it again. The window shows only the dashboard and the GitHub sign-in; every other link opens in the browser. `orchestratr://` links (invites, and coming back from connecting GitHub) open the app.
+`apps/desktop` is an Electron app. It carries the dashboard (`apps/web`, built as a self-contained Next.js server) and runs it on `127.0.0.1:47616`, reachable only from the same computer, in its own window. It bundles its own Node, so friends install nothing else. On first launch it writes an `orx` launcher to `~/.local/bin` (macOS, Linux) or `%LOCALAPPDATA%\Orchestratr\bin` (Windows), pointed at your Supabase project, and asks before adding that folder to the PATH. **File > Install the orx command…** does it again. The window shows only the dashboard; GitHub sign-in and every other link open in your browser. `orchestratr://` links (invites, and coming back from connecting GitHub) open the app.
 
 To publish it for your friends:
 
