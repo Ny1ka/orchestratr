@@ -1,17 +1,93 @@
+import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { signWebhookBody } from "../../packages/core/src/signing.ts";
+import { PROJECT_CONFIG_PATH, RULES_BLOCK_START } from "../../packages/core/src/index.ts";
 import { handleGitHubLink, type LinkDeps, type LinkProject } from "../functions/_shared/github-link.ts";
 import { handleGitHubWebhook, MAX_BODY_BYTES } from "../functions/_shared/github-webhook.ts";
 
 const FUNCTION_URL = "https://ref.supabase.co/functions/v1/github-link";
-const PROJECT: LinkProject = { id: "p1", slug: "blockstrike", repo_full_name: "Ny1ka/blockstrike" };
+const PROJECT: LinkProject = { id: "p1", slug: "skyrun", name: "Skyrun", template: "roblox", repo_full_name: null, default_branch: "main" };
+const KEY = "sb_publishable_14pHPcRMTBmcNTKOzm5qFQ_GlcEVEAX";
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
 
-/** A fake backend: one project owned by u-owner (GitHub id 1001), a builder u-ben, and GitHub answering for one token. */
-function setup(overrides: Partial<LinkDeps> = {}, github: { userId?: number; repos?: string[] } = {}) {
-  const linked: [string, number][] = [];
-  const calls: string[] = [];
+/** A GitHub repository held in memory, answering the contents and git APIs the setup commit uses. */
+class FakeRepo {
+  files = new Map<string, string>();
+  commits: { sha: string; files: Map<string, string>; message: string }[] = [];
+  /** Moves the branch once, right before the next ref update, as if someone pushed meanwhile. */
+  raceOnce = false;
+  refusePatch: { status: number; message: string } | null = null;
+
+  constructor(initial: Record<string, string> | null) {
+    if (initial) {
+      for (const [path, content] of Object.entries(initial)) this.files.set(path, content);
+      this.commits.push({ sha: "c0", files: new Map(this.files), message: "initial" });
+    }
+  }
+
+  get head() {
+    return this.commits.at(-1);
+  }
+
+  handle(method: string, path: string, body: Record<string, unknown> | undefined): { status: number; body: unknown } {
+    const head = this.head;
+    if (method === "GET" && path === "/git/ref/heads/main") return head ? { status: 200, body: { object: { sha: head.sha } } } : { status: 409, body: { message: "Git Repository is empty." } };
+    const contents = /^\/contents\/(.+?)(?:\?ref=(.+))?$/.exec(path);
+    if (method === "GET" && contents) {
+      const at = this.commits.find((commit) => commit.sha === contents[2]) ?? head;
+      const file = at?.files.get(decodeURIComponent(contents[1]!));
+      return file === undefined ? { status: 404, body: { message: "Not Found" } } : { status: 200, body: { type: "file", encoding: "base64", content: Buffer.from(file).toString("base64") } };
+    }
+    if (method === "PUT" && contents) {
+      expect(head).toBeUndefined();
+      const files = new Map([[decodeURIComponent(contents[1]!), Buffer.from(String(body?.content), "base64").toString()]]);
+      this.commits.push({ sha: "c1", files, message: String(body?.message) });
+      return { status: 201, body: {} };
+    }
+    if (method === "GET" && path.startsWith("/git/commits/")) return { status: 200, body: { tree: { sha: `tree-${path.split("/").pop()}` } } };
+    if (method === "POST" && path === "/git/trees") {
+      this.pendingTree = { base: String(body?.base_tree), entries: body?.tree as { path: string; content: string }[] };
+      return { status: 201, body: { sha: "tree-new" } };
+    }
+    if (method === "POST" && path === "/git/commits") {
+      const parent = (body?.parents as string[])[0]!;
+      const base = new Map(this.commits.find((commit) => commit.sha === parent)!.files);
+      for (const entry of this.pendingTree!.entries) base.set(entry.path, entry.content);
+      this.pendingCommit = { sha: `c${this.commits.length + 1}`, files: base, message: String(body?.message), parent };
+      return { status: 201, body: { sha: this.pendingCommit.sha } };
+    }
+    if (method === "PATCH" && path === "/git/refs/heads/main") {
+      if (this.refusePatch) return { status: this.refusePatch.status, body: { message: this.refusePatch.message } };
+      if (this.raceOnce) {
+        this.raceOnce = false;
+        const files = new Map(head!.files);
+        files.set("README.md", "pushed meanwhile\n");
+        this.commits.push({ sha: `c${this.commits.length + 1}-race`, files, message: "someone else" });
+      }
+      if (this.pendingCommit!.parent !== this.head!.sha) return { status: 422, body: { message: "Update is not a fast forward" } };
+      this.commits.push(this.pendingCommit!);
+      return { status: 200, body: {} };
+    }
+    return { status: 404, body: { message: `unexpected ${method} ${path}` } };
+  }
+
+  private pendingTree: { base: string; entries: { path: string; content: string }[] } | null = null;
+  private pendingCommit: { sha: string; files: Map<string, string>; message: string; parent: string } | null = null;
+}
+
+/**
+ * A fake backend: one project owned by u-owner (GitHub id 1001) and a builder u-ben; GitHub with installation 77 (on
+ * Ny1ka) reaching Ny1ka/skyrun and Ny1ka/website.
+ */
+function setup(overrides: Partial<LinkDeps> = {}, github: { userId?: number; userInstallations?: number[]; repo?: FakeRepo } = {}) {
+  const saved: [number, string, string][] = [];
+  const installations = new Map<string, number[]>([["u-owner", []]]);
+  const connected: [string, string, string, number][] = [];
+  const setups: [string, boolean, string | null][] = [];
+  const forgotten: number[] = [];
+  const repo = github.repo ?? new FakeRepo({ "README.md": "# Skyrun\n" });
   const deps: LinkDeps = {
-    config: { appSlug: "orchestratr-app", clientId: "Iv1.abc", clientSecret: "shh", functionUrl: FUNCTION_URL },
+    config: { appSlug: "orchestratr-app", appId: "123", privateKey, clientId: "Iv1.abc", clientSecret: "shh", functionUrl: FUNCTION_URL, supabaseUrl: "https://ref.supabase.co" },
     now: () => 1_000_000,
     log: () => undefined,
     store: {
@@ -19,120 +95,215 @@ function setup(overrides: Partial<LinkDeps> = {}, github: { userId?: number; rep
       project: async (id) => (id === PROJECT.id ? PROJECT : null),
       role: async (projectId, userId) => (projectId === PROJECT.id ? ({ "u-owner": "owner", "u-ben": "builder" }[userId] ?? null) : null),
       githubIdOf: async (userId) => ({ "u-owner": "1001", "u-ben": "2002" })[userId] ?? null,
-      link: async (projectId, installationId) => {
-        linked.push([projectId, installationId]);
+      saveInstallation: async (installationId, userId, account) => {
+        saved.push([installationId, userId, account]);
+        installations.set(userId, [...(installations.get(userId) ?? []), installationId]);
         return true;
+      },
+      installationsOf: async (userId) => installations.get(userId) ?? [],
+      forgetInstallation: async (installationId) => {
+        forgotten.push(installationId);
+        for (const [user, ids] of installations) installations.set(user, ids.filter((id) => id !== installationId));
+      },
+      connect: async (projectId, repoName, branch, installationId) => {
+        connected.push([projectId, repoName, branch, installationId]);
+        return true;
+      },
+      recordSetup: async (projectId, done, note) => {
+        setups.push([projectId, done, note]);
       },
     },
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
-      calls.push(url);
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
       if (url === "https://github.com/login/oauth/access_token") {
         const body = JSON.parse(String(init?.body)) as { code: string; redirect_uri: string };
         expect(body.redirect_uri).toBe(`${FUNCTION_URL}/callback`);
         return Response.json(body.code === "good-code" ? { access_token: "user-token" } : { error: "bad_verification_code" });
       }
       if (url === "https://api.github.com/user") return Response.json({ id: github.userId ?? 1001 });
-      if (url.startsWith("https://api.github.com/user/installations/77/repositories")) {
-        return Response.json({ repositories: (github.repos ?? ["ny1ka/Blockstrike"]).map((full_name) => ({ full_name })) });
+      if (url.startsWith("https://api.github.com/user/installations?")) {
+        expect(auth).toBe("Bearer user-token");
+        return Response.json({ installations: (github.userInstallations ?? [77]).map((id) => ({ id, account: { login: "Ny1ka" } })) });
+      }
+      const minted = /^https:\/\/api\.github\.com\/app\/installations\/(\d+)\/access_tokens$/.exec(url);
+      if (minted) {
+        // Signed as the App: a three-part RS256 JWT.
+        expect(auth).toMatch(/^Bearer eyJ[^.]+\.[^.]+\.[^.]+$/);
+        return minted[1] === "77" ? Response.json({ token: "inst-77" }, { status: 201 }) : new Response("gone", { status: 404 });
+      }
+      if (url.startsWith("https://api.github.com/installation/repositories")) {
+        expect(auth).toBe("Bearer inst-77");
+        return Response.json({ repositories: [
+          { full_name: "Ny1ka/website", default_branch: "main", private: false },
+          { full_name: "Ny1ka/skyrun", default_branch: "main", private: true },
+          { full_name: "Ny1ka/old", default_branch: "main", private: false, archived: true },
+        ] });
+      }
+      const repoCall = /^https:\/\/api\.github\.com\/repos\/Ny1ka\/skyrun(\/.*)$/.exec(url);
+      if (repoCall) {
+        expect(auth).toBe("Bearer inst-77");
+        const result = repo.handle(init?.method ?? "GET", repoCall[1]!, init?.body ? JSON.parse(String(init.body)) : undefined);
+        return Response.json(result.body, { status: result.status });
       }
       return new Response("not found", { status: 404 });
     }) as typeof fetch,
     ...overrides,
   };
-  return { deps, linked, calls };
+  return { deps, saved, installations, connected, setups, forgotten, repo };
 }
 
-async function startAs(deps: LinkDeps, jwt: string | null, body: unknown = { projectId: PROJECT.id }) {
+async function post(deps: LinkDeps, route: string, jwt: string | null, body: unknown = {}) {
   const response = await handleGitHubLink(
-    new Request(`${FUNCTION_URL}/start`, { method: "POST", headers: jwt ? { authorization: `Bearer ${jwt}` } : {}, body: JSON.stringify(body) }),
+    new Request(`${FUNCTION_URL}/${route}`, { method: "POST", headers: jwt ? { authorization: `Bearer ${jwt}` } : {}, body: JSON.stringify(body) }),
     deps,
   );
-  return { status: response.status, body: (await response.json()) as { url?: string; result?: string; error?: string } };
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
 
 /** Runs install → setup → callback in order, the way the browser would. */
-async function linkFlow(deps: LinkDeps, { code = "good-code", installationId = "77" } = {}) {
-  const started = await startAs(deps, "owner-jwt");
-  const state = new URL(started.body.url!).searchParams.get("state")!;
+async function connectFlow(deps: LinkDeps, { code = "good-code", installationId = "77", body = {} as Record<string, unknown> } = {}) {
+  const started = await post(deps, "start", "owner-jwt", body);
+  const state = new URL(String(started.body.url)).searchParams.get("state")!;
   const setupResponse = await handleGitHubLink(new Request(`${FUNCTION_URL}/setup?installation_id=${installationId}&setup_action=install&state=${state}`), deps);
   const authorize = new URL(setupResponse.headers.get("location")!);
   const callbackResponse = await handleGitHubLink(new Request(`${FUNCTION_URL}/callback?code=${code}&state=${authorize.searchParams.get("state")}`), deps);
-  return { setupResponse, authorize, callbackResponse, location: callbackResponse.headers.get("location") };
+  return { started, setupResponse, authorize, callbackResponse, location: callbackResponse.headers.get("location") };
 }
 
-describe("github-link function", () => {
-  it("links the project when its owner installs and authorizes with their own GitHub account", async () => {
-    const { deps, linked } = setup();
-    const started = await startAs(deps, "owner-jwt");
-    expect(started.body.url).toMatch(/^https:\/\/github\.com\/apps\/orchestratr-app\/installations\/new\?state=/);
-    const { setupResponse, authorize, location } = await linkFlow(deps);
+describe("github-link: connecting GitHub", () => {
+  it("records the installation for the person who installed and authorized, then returns to New project", async () => {
+    const { deps, saved } = setup();
+    const { started, setupResponse, authorize, location } = await connectFlow(deps);
+    expect(String(started.body.url)).toMatch(/^https:\/\/github\.com\/apps\/orchestratr-app\/installations\/new\?state=/);
     expect(setupResponse.status).toBe(302);
     expect(authorize.origin + authorize.pathname).toBe("https://github.com/login/oauth/authorize");
     expect(authorize.searchParams.get("client_id")).toBe("Iv1.abc");
-    expect(authorize.searchParams.get("redirect_uri")).toBe(`${FUNCTION_URL}/callback`);
-    expect(location).toBe("orchestratr://p/blockstrike/settings?github=linked");
-    expect(linked).toEqual([["p1", 77]]);
+    expect(location).toBe("orchestratr://new?github=connected");
+    expect(saved).toEqual([[77, "u-owner", "Ny1ka"]]);
   });
 
-  it("only lets a signed-in owner start, and says when GitHub isn't set up", async () => {
+  it("returns to the project's setup page when connecting started there, and only for its owner", async () => {
     const { deps } = setup();
-    expect((await startAs(deps, null)).status).toBe(401);
-    expect((await startAs(deps, "forged-jwt")).status).toBe(401);
-    expect((await startAs(deps, "ben-jwt")).body.result).toBe("not-owner");
-    expect((await startAs(deps, "owner-jwt", { projectId: "nope" })).body.result).toBe("not-owner");
-    expect((await startAs(deps, "owner-jwt", {})).status).toBe(400);
-    expect((await startAs(setup({ config: null }).deps, "owner-jwt")).body.result).toBe("not-configured");
-    const noRepo = setup();
-    noRepo.deps.store.project = async () => ({ ...PROJECT, repo_full_name: null });
-    expect((await startAs(noRepo.deps, "owner-jwt")).body.result).toBe("no-repo");
+    expect((await connectFlow(deps, { body: { projectId: "p1" } })).location).toBe("orchestratr://p/skyrun/setup?github=connected");
+    expect((await post(deps, "start", "ben-jwt", { projectId: "p1" })).body.result).toBe("not-owner");
+    expect((await post(deps, "start", "owner-jwt", { projectId: 5 })).status).toBe(400);
   });
 
-  it("refuses when someone else's GitHub account authorizes", async () => {
-    const { deps, linked } = setup({}, { userId: 2002 });
-    expect((await linkFlow(deps)).location).toBe("orchestratr://p/blockstrike/settings?github=expired");
-    expect(linked).toEqual([]);
+  it("needs a signed-in person, and says when the App isn't set up", async () => {
+    const { deps } = setup();
+    expect((await post(deps, "start", null)).status).toBe(401);
+    expect((await post(deps, "start", "forged-jwt")).status).toBe(401);
+    expect((await post(setup({ config: null }).deps, "start", "owner-jwt")).body.result).toBe("not-configured");
   });
 
-  it("refuses when the installation can't reach the project's repo", async () => {
-    const { deps, linked } = setup({}, { repos: ["Ny1ka/other"] });
-    expect((await linkFlow(deps)).location).toBe("orchestratr://p/blockstrike/settings?github=no-access");
-    expect(linked).toEqual([]);
-  });
-
-  it("refuses a bad code, a tampered or expired state, and a non-number installation", async () => {
-    const { deps, linked } = setup();
-    expect((await linkFlow(deps, { code: "bad-code" })).location).toBe("orchestratr://p/blockstrike/settings?github=failed");
-    expect((await linkFlow(deps, { installationId: "abc" })).setupResponse.headers.get("location")).toBe("orchestratr://p/blockstrike/settings?github=failed");
-
-    const tampered = await handleGitHubLink(new Request(`${FUNCTION_URL}/callback?code=good-code&state=eyJwIjoicDEifQ.00`), deps);
-    expect(tampered.status).toBe(400);
-    expect(await tampered.text()).toContain("start again");
-
-    const started = await startAs(deps, "owner-jwt");
-    const state = new URL(started.body.url!).searchParams.get("state")!;
+  it("refuses another GitHub account, an installation they can't reach, a bad code and a tampered or replayed state", async () => {
+    expect((await connectFlow(setup({}, { userId: 2002 }).deps)).location).toBe("orchestratr://new?github=expired");
+    const unreachable = setup({}, { userInstallations: [99] });
+    expect((await connectFlow(unreachable.deps)).location).toBe("orchestratr://new?github=failed");
+    expect(unreachable.saved).toEqual([]);
+    const { deps, saved } = setup();
+    expect((await connectFlow(deps, { code: "bad-code" })).location).toBe("orchestratr://new?github=failed");
+    expect((await connectFlow(deps, { installationId: "abc" })).setupResponse.headers.get("location")).toBe("orchestratr://new?github=failed");
+    expect((await handleGitHubLink(new Request(`${FUNCTION_URL}/callback?code=good-code&state=eyJwIjoicDEifQ.00`), deps)).status).toBe(400);
+    const started = await post(deps, "start", "owner-jwt");
+    const state = new URL(String(started.body.url)).searchParams.get("state")!;
+    // A state from /start has no installation yet, so it can't be replayed straight into /callback.
+    expect((await handleGitHubLink(new Request(`${FUNCTION_URL}/callback?code=good-code&state=${state}`), deps)).headers.get("location")).toBe("orchestratr://new?github=expired");
     const later = { ...deps, now: () => 1_000_000 + 16 * 60 * 1000 };
     expect((await handleGitHubLink(new Request(`${FUNCTION_URL}/setup?installation_id=77&state=${state}`), later)).status).toBe(400);
-    // A state from /start has no installation yet, so it can't be replayed straight into /callback.
-    expect((await handleGitHubLink(new Request(`${FUNCTION_URL}/callback?code=good-code&state=${state}`), deps)).headers.get("location")).toBe(
-      "orchestratr://p/blockstrike/settings?github=expired",
-    );
-    expect(linked).toEqual([]);
+    expect(saved).toEqual([]);
   });
 
-  it("re-checks ownership at the end, and reports an org approval request", async () => {
-    const { deps, linked } = setup();
-    const started = await startAs(deps, "owner-jwt");
-    const state = new URL(started.body.url!).searchParams.get("state")!;
-    const requested = await handleGitHubLink(new Request(`${FUNCTION_URL}/setup?setup_action=request&state=${state}`), deps);
-    expect(requested.headers.get("location")).toBe("orchestratr://p/blockstrike/settings?github=requested");
+  it("reports an org approval request", async () => {
+    const { deps } = setup();
+    const started = await post(deps, "start", "owner-jwt");
+    const state = new URL(String(started.body.url)).searchParams.get("state")!;
+    expect((await handleGitHubLink(new Request(`${FUNCTION_URL}/setup?setup_action=request&state=${state}`), deps)).headers.get("location")).toBe("orchestratr://new?github=requested");
+  });
+});
 
-    const setupResponse = await handleGitHubLink(new Request(`${FUNCTION_URL}/setup?installation_id=77&state=${state}`), deps);
-    const next = new URL(setupResponse.headers.get("location")!).searchParams.get("state");
-    deps.store.role = async () => "builder";
-    const demoted = await handleGitHubLink(new Request(`${FUNCTION_URL}/callback?code=good-code&state=${next}`), deps);
-    expect(demoted.headers.get("location")).toBe("orchestratr://p/blockstrike/settings?github=not-owner");
-    expect(linked).toEqual([]);
+describe("github-link: picking a repo", () => {
+  it("lists the repos the person's installations reach, sorted, without archived ones", async () => {
+    const { deps } = setup();
+    expect((await post(deps, "repos", "owner-jwt")).body).toEqual({ configured: true, repos: [] });
+    await connectFlow(deps);
+    expect((await post(deps, "repos", "owner-jwt")).body.repos).toEqual([
+      { fullName: "Ny1ka/skyrun", defaultBranch: "main", private: true, installationId: 77 },
+      { fullName: "Ny1ka/website", defaultBranch: "main", private: false, installationId: 77 },
+    ]);
+    expect((await post(deps, "repos", null)).status).toBe(401);
+    expect((await post(setup({ config: null }).deps, "repos", "owner-jwt")).body).toEqual({ configured: false, repos: [] });
+  });
+
+  it("forgets an installation GitHub says is gone", async () => {
+    const { deps, installations, forgotten } = setup();
+    installations.set("u-owner", [77, 88]);
+    expect((await post(deps, "repos", "owner-jwt")).body.repos).toHaveLength(2);
+    expect(forgotten).toEqual([88]);
+  });
+});
+
+describe("github-link: connecting a repo to a project", () => {
+  const connect = (deps: LinkDeps, jwt = "owner-jwt", body: Record<string, unknown> = {}) =>
+    post(deps, "connect", jwt, { projectId: "p1", repo: "https://github.com/Ny1ka/skyrun", publishableKey: KEY, ...body });
+
+  it("links the repo and commits every setup file in one commit", async () => {
+    const { deps, connected, setups, repo } = setup();
+    await connectFlow(deps);
+    expect((await connect(deps)).body).toEqual({ result: "connected", repo: "Ny1ka/skyrun", setup: "committed" });
+    expect(connected).toEqual([["p1", "Ny1ka/skyrun", "main", 77]]);
+    expect(setups).toEqual([["p1", true, null]]);
+    expect(repo.commits).toHaveLength(2);
+    const files = repo.head!.files;
+    expect(repo.head!.message).toMatch(/^Set up Orchestratr/);
+    expect(files.get("README.md")).toBe("# Skyrun\n");
+    expect(files.get("CLAUDE.md")).toContain(RULES_BLOCK_START);
+    expect(files.has("default.project.json")).toBe(true);
+    expect(JSON.parse(files.get(PROJECT_CONFIG_PATH)!)).toMatchObject({ projectId: "p1", slug: "skyrun", supabaseUrl: "https://ref.supabase.co", publishableKey: KEY, template: "roblox" });
+
+    // Connecting again changes nothing.
+    expect((await connect(deps)).body).toEqual({ result: "connected", repo: "Ny1ka/skyrun", setup: "unchanged" });
+    expect(repo.commits).toHaveLength(2);
+  });
+
+  it("starts an empty repository with a first commit, then adds the rest", async () => {
+    const { deps, repo } = setup({}, { repo: new FakeRepo(null) });
+    await connectFlow(deps);
+    expect((await connect(deps)).body.setup).toBe("committed");
+    expect(repo.commits).toHaveLength(2);
+    expect(repo.head!.files.has("CLAUDE.md")).toBe(true);
+    expect(repo.head!.files.has(PROJECT_CONFIG_PATH)).toBe(true);
+  });
+
+  it("plans again when someone pushes meanwhile, keeping their commit", async () => {
+    const { deps, repo } = setup();
+    await connectFlow(deps);
+    repo.raceOnce = true;
+    expect((await connect(deps)).body.setup).toBe("committed");
+    expect(repo.head!.files.get("README.md")).toBe("pushed meanwhile\n");
+    expect(repo.head!.files.has("CLAUDE.md")).toBe(true);
+  });
+
+  it("still links when GitHub refuses the commit, and says why", async () => {
+    const { deps, setups, repo } = setup();
+    await connectFlow(deps);
+    repo.refusePatch = { status: 422, message: "Changes must be made through a pull request." };
+    const { body } = await connect(deps);
+    expect(body).toMatchObject({ result: "connected", setup: "failed" });
+    expect(String(body.note)).toContain("pull request");
+    expect(setups[0]).toEqual(["p1", false, expect.stringContaining("pull request")]);
+  });
+
+  it("only links repos the owner's own installations reach", async () => {
+    const { deps, connected } = setup();
+    expect((await connect(deps)).body.result).toBe("no-access");
+    await connectFlow(deps);
+    expect((await connect(deps, "owner-jwt", { repo: "Ny1ka/someone-elses" })).body.result).toBe("no-access");
+    expect((await connect(deps, "ben-jwt")).body.result).toBe("not-owner");
+    expect((await connect(deps, "owner-jwt", { repo: "not a repo" })).status).toBe(400);
+    expect((await connect(deps, "owner-jwt", { publishableKey: "service_role_secret" })).status).toBe(400);
+    expect(connected).toEqual([]);
   });
 
   it("answers 404 for other paths and 503 for setup without an App", async () => {

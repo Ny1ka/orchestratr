@@ -1,48 +1,66 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { isTemplateId, isValidRepoFullName, isValidSlug, PROJECT_TEMPLATES, slugify } from "@orchestratr/core";
+import { isTemplateId, parseRepoInput, PROJECT_TEMPLATES, slugify } from "@orchestratr/core";
+import { connectRepo } from "@/lib/github-actions";
 import { createClient } from "@/lib/supabase/server";
 
 export interface CreateProjectState {
   error: string | null;
-  fieldErrors: Partial<Record<"name" | "slug" | "repo" | "branch" | "template", string>>;
+  fieldErrors: Partial<Record<"name" | "repo" | "template", string>>;
 }
 
 const UNIQUE_VIOLATION = "23505";
+const MAX_SLUG = 48;
+
+/** The project's address in the app, made from its name. People never see or type it. */
+function slugCandidates(name: string): string[] {
+  const base = slugify(name).slice(0, MAX_SLUG - 3).replace(/-+$/g, "");
+  const root = base.length >= 2 ? base : "project";
+  const random = Math.random().toString(36).slice(2, 7);
+  return [root, ...Array.from({ length: 8 }, (_, index) => `${root}-${index + 2}`), `${root}-${random}`];
+}
 
 export async function createProject(_previous: CreateProjectState, formData: FormData): Promise<CreateProjectState> {
   const name = String(formData.get("name") ?? "").trim();
-  const slug = String(formData.get("slug") ?? "").trim() || slugify(name);
-  const repo = String(formData.get("repo") ?? "").trim();
-  const branch = String(formData.get("branch") ?? "").trim() || "main";
+  const repoInput = String(formData.get("repo") ?? "").trim();
+  const manual = formData.get("repoMode") === "manual";
   const template = String(formData.get("template") ?? "");
 
   const fieldErrors: CreateProjectState["fieldErrors"] = {};
   if (!name) fieldErrors.name = "Give the project a name.";
   else if (name.length > 80) fieldErrors.name = "Keep the name under 80 characters.";
-  if (!isValidSlug(slug)) fieldErrors.slug = "Use 2 to 48 lowercase letters, numbers and dashes.";
-  if (repo && !isValidRepoFullName(repo)) fieldErrors.repo = "Use the owner/name form, like Ny1ka/blockstrike.";
-  if (!/^[A-Za-z0-9._/-]{1,100}$/.test(branch)) fieldErrors.branch = "That is not a valid branch name.";
+  const repo = repoInput ? parseRepoInput(repoInput) : null;
+  if (manual && repoInput && !repo) fieldErrors.repo = "Paste the repository's GitHub link, like https://github.com/you/your-game.";
+  if (!manual && !repo) fieldErrors.repo = "Pick the repository this project works in.";
   if (!isTemplateId(template)) fieldErrors.template = "Pick a template.";
   if (Object.keys(fieldErrors).length > 0 || !isTemplateId(template)) return { error: null, fieldErrors };
 
   const projectTemplate = PROJECT_TEMPLATES[template];
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("create_project", {
-    project_name: name,
-    project_slug: slug,
-    repo_full_name: repo || null,
-    default_branch: branch,
-    template,
-    template_phases: projectTemplate.phases,
-    template_areas: projectTemplate.areas,
-  });
-
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) return { error: null, fieldErrors: { slug: `${slug} is taken. Try another.` } };
-    return { error: "The project was not created. Try again.", fieldErrors: {} };
+  let created: { id: string; slug: string } | null = null;
+  for (const slug of slugCandidates(name)) {
+    const { data, error } = await supabase.rpc("create_project", {
+      project_name: name,
+      project_slug: slug,
+      // A picked repo is set when it's connected below; a pasted one (no GitHub App on this backend) is set now.
+      repo_full_name: manual ? repo : null,
+      default_branch: "main",
+      template,
+      template_phases: projectTemplate.phases,
+      template_areas: projectTemplate.areas,
+    });
+    if (!error) {
+      created = data as { id: string; slug: string };
+      break;
+    }
+    if (error.code !== UNIQUE_VIOLATION) return { error: "The project wasn't created. Try again.", fieldErrors: {} };
   }
+  if (!created) return { error: "The project wasn't created. Try again.", fieldErrors: {} };
 
-  redirect(`/p/${(data as { slug: string }).slug}/setup`);
+  if (!manual && repo) {
+    const outcome = await connectRepo(created.id, created.slug, repo);
+    if (outcome.result !== "connected") redirect(`/p/${created.slug}/setup?github=${outcome.result}`);
+  }
+  redirect(`/p/${created.slug}/setup`);
 }

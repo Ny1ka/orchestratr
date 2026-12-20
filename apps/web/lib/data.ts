@@ -21,7 +21,7 @@ import type {
 } from "@/lib/types";
 
 const PROJECT_COLUMNS =
-  "id, name, slug, repo_full_name, default_branch, template, current_version, github_installation_id, github_protection, github_protection_note, created_at";
+  "id, name, slug, repo_full_name, default_branch, template, current_version, github_installation_id, github_protection, github_protection_note, repo_setup_at, repo_setup_note, created_at";
 
 export const getCurrentUser = cache(async (): Promise<UserRow | null> => {
   const supabase = await createClient();
@@ -239,6 +239,7 @@ export async function getSetupFacts(snapshot: ProjectSnapshot, userId: string): 
   return {
     repoNamed: Boolean(project.repo_full_name),
     githubLinked: project.github_installation_id !== null,
+    repoSetUp: project.repo_setup_at !== null,
     memberCount: snapshot.members.length,
     taskCount: snapshot.tasks.length,
     anyoneClaimed: (anyone.count ?? 0) > 0,

@@ -2,7 +2,10 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import type { SetupProgress, SetupRole, SetupStep, SetupStepId } from "@orchestratr/core";
 import { ProgressBar } from "@orchestratr/ui";
+import { ConnectRepoPanel, RetrySetupButton } from "@/components/github/ConnectRepoPanel";
 import { Command } from "@/components/setup/Command";
+import { OrxSignInButton } from "@/components/setup/OrxSignInButton";
+import { type GitHubLinkResult, linkResultMessage, type RepoList } from "@/lib/github-link";
 import type { ProjectRow } from "@/lib/types";
 
 export interface SetupGuideProps {
@@ -10,6 +13,12 @@ export interface SetupGuideProps {
   role: SetupRole;
   progress: SetupProgress;
   basePath: string;
+  /** The person's repositories, for connecting one (owners, before it's connected). */
+  repos: RepoList | null;
+  /** Whether this computer's orx command is signed in as this person, and whether the app can sign it in. */
+  orx: { signedIn: boolean; canSignIn: boolean };
+  /** What came back from GitHub, when the page opened from its redirect. */
+  githubResult: GitHubLinkResult | null;
 }
 
 interface StepContent {
@@ -19,11 +28,45 @@ interface StepContent {
   body: React.ReactNode;
 }
 
-function repoFolder(project: ProjectRow): string {
-  return project.repo_full_name?.split("/")[1] ?? project.slug;
+function GitHubStep({ project, role, repos, githubResult }: SetupGuideProps) {
+  const connected = project.repo_full_name !== null && project.github_installation_id !== null;
+  const message = githubResult && githubResult !== "connected" ? linkResultMessage(githubResult) : null;
+  const notice = message ? (
+    <p role="status" className={`caption m-0 ${message.tone === "conflict" ? "text-danger" : "text-muted"}`}>
+      {message.text}
+    </p>
+  ) : null;
+
+  if (connected && project.repo_setup_at) {
+    return (
+      <p className="body m-0 text-muted">
+        Connected to <code className="code text-text">{project.repo_full_name}</code>. Orchestratr&rsquo;s agent rules and settings are in it.
+      </p>
+    );
+  }
+  if (role !== "owner") return <p className="body m-0 text-muted">The project owner connects the repository.</p>;
+  if (connected && project.repo_full_name) {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="body m-0 text-muted">
+          <code className="code text-text">{project.repo_full_name}</code> is linked, but Orchestratr couldn&rsquo;t add its files to it
+          {project.repo_setup_note ? `: ${project.repo_setup_note}` : "."}
+        </p>
+        <RetrySetupButton projectId={project.id} slug={project.slug} repo={project.repo_full_name} />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {notice}
+      <p className="body m-0 text-muted">Pick the repository {project.name} works in. Orchestratr links it and commits its files in one go.</p>
+      {repos ? <ConnectRepoPanel projectId={project.id} slug={project.slug} repos={repos} current={project.repo_full_name} /> : null}
+    </div>
+  );
 }
 
-function stepContent(id: SetupStepId, { project, role, basePath }: SetupGuideProps): StepContent {
+function stepContent(id: SetupStepId, props: SetupGuideProps): StepContent {
+  const { project, basePath } = props;
   const isRoblox = project.template === "roblox";
   switch (id) {
     case "create":
@@ -37,72 +80,11 @@ function stepContent(id: SetupStepId, { project, role, basePath }: SetupGuidePro
           </p>
         ),
       };
-    case "computer":
-      return {
-        title: "Set up your computer",
-        why: "The orx command is how your coding agents claim tasks and stay in sync. This app installed it when you first opened it.",
-        body: (
-          <ol className="setup-list">
-            <li>
-              <span>
-                Check that the orx command is installed: <span className="text-text">File &gt; Install the orx command…</span> in this app&rsquo;s menu installs it
-                again and asks before adding it to your PATH.
-              </span>
-            </li>
-            <li>
-              <span>Open a new terminal and sign in. Your browser opens to confirm.</span>
-              <Command value="orx login" />
-            </li>
-          </ol>
-        ),
-      };
-    case "repo":
-      return {
-        title: "Add Orchestratr to your repository",
-        why: "One commit teaches every agent the rules and connects Claude Code and Codex to orx.",
-        body: (
-          <ol className="setup-list">
-            <li>
-              <span>In your repository's folder (clone it from GitHub first if it isn't on this computer), link it to this project:</span>
-              <Command value={`orx init ${project.slug}`} />
-              <span className="caption text-muted">
-                It writes CLAUDE.md and AGENTS.md, .mcp.json and .codex/config.toml, and git hooks that keep work off {project.default_branch}
-                {isRoblox ? ", plus the Rojo project, Selene, StyLua and Wally files and a checks workflow" : ""}. Existing files are never overwritten.
-              </span>
-            </li>
-            <li>
-              <span>Commit the setup files on {project.default_branch} and push them, so teammates get them:</span>
-              <Command value={`git add -A && git commit -m "Set up Orchestratr" && git push`} />
-              <span className="caption text-muted">
-                Do this before connecting GitHub: after that, {project.default_branch} only takes merges from the queue.
-              </span>
-            </li>
-          </ol>
-        ),
-      };
     case "github":
       return {
-        title: "Connect GitHub",
-        why: `The GitHub App runs the merge queue, turns tags into releases and protects ${project.default_branch} so only the queue merges into it.`,
-        body: project.repo_full_name ? (
-          <div className="flex flex-col gap-3">
-            <p className="body m-0 text-muted">
-              Install the Orchestratr GitHub App on <code className="code text-text">{project.repo_full_name}</code>. Only the project owner can do this.
-            </p>
-            {role === "owner" ? (
-              <Link href={`${basePath}/settings#github`} className="orx-btn orx-btn--primary self-start">
-                Connect GitHub
-              </Link>
-            ) : null}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <p className="body m-0 text-muted">First add the repository, as owner/name, under Project details in Settings. Then install the GitHub App from the same page.</p>
-            <Link href={`${basePath}/settings`} className="orx-btn orx-btn--primary self-start">
-              Open Settings
-            </Link>
-          </div>
-        ),
+        title: "Connect your repository",
+        why: "Orchestratr links the repository and commits its agent rules to it, so every Claude Code and Codex session follows the same plan.",
+        body: <GitHubStep {...props} />,
       };
     case "plan":
       return {
@@ -137,43 +119,48 @@ function stepContent(id: SetupStepId, { project, role, basePath }: SetupGuidePro
       };
     case "clone":
       return {
-        title: "Get the repository",
-        why: "Orchestratr is already set up in it, so there is nothing to commit: orx init only installs your local hooks.",
-        body: (
-          <ol className="setup-list">
-            {project.repo_full_name ? (
-              <li>
-                <span>Clone it, if it isn't on this computer yet:</span>
-                <Command value={`git clone https://github.com/${project.repo_full_name}.git`} />
-              </li>
-            ) : (
-              <li>
-                <span>Clone the project's repository. Ask the owner for its address.</span>
-              </li>
-            )}
-            <li>
-              <span>In its folder, finish the setup:</span>
-              <Command value={`cd ${repoFolder(project)} && orx init`} />
-            </li>
-          </ol>
+        title: "Get the code",
+        why: "Orchestratr is already set up in the repository. You only need a copy of it on this computer.",
+        body: project.repo_full_name ? (
+          <div className="flex flex-col gap-3">
+            <p className="body m-0 text-muted">
+              Open <code className="code text-text">{project.repo_full_name}</code> in GitHub Desktop and choose where to keep it. Already have it? Skip this.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <a href={`x-github-client://openRepo/https://github.com/${project.repo_full_name}`} className="orx-btn orx-btn--primary">
+                Open in GitHub Desktop
+              </a>
+              <a href="https://desktop.github.com/" target="_blank" rel="noreferrer" className="caption text-muted">
+                Get GitHub Desktop
+              </a>
+            </div>
+            <details className="caption text-muted">
+              <summary className="cursor-pointer">Use git instead</summary>
+              <Command value={`git clone https://github.com/${project.repo_full_name}.git`} />
+            </details>
+          </div>
+        ) : (
+          <p className="body m-0 text-muted">The project owner hasn&rsquo;t connected a repository yet. This step opens up once they do.</p>
         ),
       };
     case "first-task":
       return {
         title: "Start the first task",
-        why: "A claim gives the task its own branch and worktree, and tells everyone else which files it will touch.",
+        why: "A claim gives the task its own branch and tells everyone else which files it will touch.",
         body: (
           <ol className="setup-list">
             <li>
-              <span>Open Claude Code or Codex in the repository and ask for a task. It finds the orchestratr tools by itself (Claude Code asks once to allow them).</span>
+              <span>{props.orx.signedIn ? "Your coding agents on this computer are signed in." : "Sign in your coding agents on this computer. Your browser opens and comes straight back."}</span>
+              {props.orx.signedIn ? null : props.orx.canSignIn ? <OrxSignInButton /> : <Command value="orx login" />}
+            </li>
+            <li>
+              <span>
+                Open Claude Code or Codex in the project&rsquo;s folder and ask it for a task. It finds Orchestratr by itself (Claude Code asks once to allow it).
+              </span>
               <code className="code setup-quote">Claim the next ready task with orchestratr and start on it.</code>
             </li>
             <li>
-              <span>Or claim one yourself from the terminal:</span>
-              <Command value="orx claim" />
-            </li>
-            <li>
-              <span className="caption text-muted">When the work is done the agent calls request_merge, and the queue rebases, waits for checks and merges.</span>
+              <span className="caption text-muted">When the work is done, the agent hands it to the merge queue, which merges it once checks pass.</span>
             </li>
           </ol>
         ),
@@ -245,7 +232,7 @@ export function SetupGuide(props: SetupGuideProps) {
                 <div className="setup-step__body">
                   {content.body}
                   {!step.detectable && step.state !== "done" ? (
-                    <p className="caption m-0 text-muted">Orchestratr can&apos;t see your computer, so this turns Done once a task is claimed.</p>
+                    <p className="caption m-0 text-muted">Orchestratr can&apos;t see your computer, so this turns Done once you claim a task.</p>
                   ) : null}
                 </div>
               </details>

@@ -3,22 +3,9 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { OrxError } from "./errors";
 import { Git } from "./git";
 
-export const PROJECT_CONFIG_PATH = ".orx/project.json";
-export const WORKTREES_DIR = ".orx/worktrees";
+import { PROJECT_CONFIG_PATH, projectConfigContent, WORKTREES_DIR, type ProjectConfig } from "@orchestratr/core";
 
-/** Committed to the repo so every collaborator's `orx` finds the same project and server. */
-export interface ProjectConfig {
-  version: 1;
-  projectId: string;
-  slug: string;
-  name: string;
-  supabaseUrl: string;
-  publishableKey: string;
-  defaultBranch: string;
-  remote: string;
-  /** The project's template when linked (roblox, blank). Older configs may lack it. */
-  template?: string;
-}
+export { PROJECT_CONFIG_PATH, WORKTREES_DIR, type ProjectConfig } from "@orchestratr/core";
 
 export interface LocalClaim {
   claimId: string;
@@ -93,7 +80,7 @@ export function requireProjectConfig(repo: Repo): ProjectConfig {
 export function writeProjectConfig(repo: Repo, config: ProjectConfig): void {
   const path = join(repo.root, PROJECT_CONFIG_PATH);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+  writeFileSync(path, projectConfigContent(config));
 }
 
 function statePath(repo: Repo): string {

@@ -5,7 +5,7 @@
 
 export type SetupRole = "owner" | "builder" | "viewer";
 
-export type SetupStepId = "create" | "computer" | "repo" | "github" | "plan" | "team" | "clone" | "first-task";
+export type SetupStepId = "create" | "github" | "plan" | "team" | "clone" | "first-task";
 
 export type SetupStepState = "done" | "current" | "todo";
 
@@ -14,6 +14,8 @@ export interface SetupFacts {
   repoNamed: boolean;
   /** The GitHub App is installed for that repository. */
   githubLinked: boolean;
+  /** Orchestratr's setup files (agent rules, MCP config, project link) are committed in the repository. */
+  repoSetUp: boolean;
   memberCount: number;
   taskCount: number;
   /** Anyone has ever claimed a task in this project (which needs orx, a sign-in and a linked repo). */
@@ -37,21 +39,20 @@ export interface SetupProgress {
   current: SetupStepId | null;
 }
 
-const OWNER_STEPS: SetupStepId[] = ["create", "computer", "repo", "github", "plan", "team", "first-task"];
-const BUILDER_STEPS: SetupStepId[] = ["computer", "clone", "first-task"];
+// Connecting the repository is one step: Orchestratr links it and commits its setup files itself. Nothing is set up
+// from a terminal; the app signs orx in, and orx adds its git hooks the first time it runs in the repo.
+const OWNER_STEPS: SetupStepId[] = ["create", "github", "plan", "team", "first-task"];
+const BUILDER_STEPS: SetupStepId[] = ["clone", "first-task"];
 
 function isDone(id: SetupStepId, role: SetupRole, facts: SetupFacts): boolean {
   switch (id) {
     case "create":
       return true;
-    // Steps on someone's own computer show only through their first claim.
-    case "computer":
+    // Getting the code onto someone's computer shows only through their first claim.
     case "clone":
-      return role === "owner" ? facts.anyoneClaimed : facts.iClaimed;
-    case "repo":
-      return facts.anyoneClaimed;
+      return facts.iClaimed;
     case "github":
-      return facts.repoNamed && facts.githubLinked;
+      return facts.repoNamed && facts.githubLinked && facts.repoSetUp;
     case "plan":
       return facts.taskCount > 0;
     case "team":

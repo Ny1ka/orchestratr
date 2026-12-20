@@ -24,7 +24,7 @@ import { OrxError } from "../errors";
 
 export class NotSignedInError extends OrxError {
   constructor() {
-    super("Not signed in. Run `orx login`.");
+    super("Not signed in. Open the Orchestratr app and sign in (it signs orx in too), or run `orx login`.");
   }
 }
 

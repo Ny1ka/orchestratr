@@ -129,7 +129,7 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
 
       {!project.repo_full_name ? (
         <p className="caption m-0 text-muted">
-          No GitHub repo linked yet. Add one in <Link href={`${basePath}/settings`}>Settings</Link>.
+          No repository connected yet. Connect one in the <Link href={`${basePath}/setup`}>setup guide</Link>.
         </p>
       ) : null}
     </div>

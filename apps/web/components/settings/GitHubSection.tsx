@@ -1,6 +1,6 @@
+import { ConnectRepoPanel, RetrySetupButton } from "@/components/github/ConnectRepoPanel";
+import { type GitHubLinkResult, linkResultMessage, type RepoList } from "@/lib/github-link";
 import type { ProjectRow } from "@/lib/types";
-import { type GitHubLinkResult, linkResultMessage } from "@/lib/github-link";
-import { InstallGitHubButton } from "./InstallGitHubButton";
 
 const PROTECTION_TEXT = {
   on: "Pushes to {branch} are refused; changes land through the merge queue.",
@@ -12,12 +12,15 @@ export function GitHubSection({
   project,
   canEdit,
   result,
+  repos,
 }: {
   project: ProjectRow;
   canEdit: boolean;
   result: GitHubLinkResult | null;
+  /** The owner's repositories, for connecting one or switching to another. */
+  repos: RepoList | null;
 }) {
-  const linked = project.github_installation_id !== null;
+  const linked = project.repo_full_name !== null && project.github_installation_id !== null;
   const protection = project.github_protection;
   const message = result ? linkResultMessage(result) : null;
   return (
@@ -27,8 +30,7 @@ export function GitHubSection({
           GitHub
         </h2>
         <p className="caption m-0 text-muted">
-          The Orchestratr GitHub App opens pull requests, merges them from the queue once checks pass, protects {project.default_branch}, and turns version tags into
-          releases.
+          Orchestratr opens pull requests, merges them from the queue once checks pass, protects {project.default_branch}, and turns version tags into releases.
         </p>
       </div>
 
@@ -40,27 +42,40 @@ export function GitHubSection({
 
       <div className="orx-card flex flex-col gap-3 p-4">
         <div className="flex items-center gap-3">
-          <span className="title">{project.repo_full_name ?? "No repository set"}</span>
-          <span className={linked ? "orx-pill orx-pill--sync" : "orx-pill orx-pill--neutral"}>{linked ? "App installed" : "Not connected"}</span>
-          <span className="flex-1" />
-          {canEdit && project.repo_full_name ? <InstallGitHubButton projectId={project.id} linked={linked} /> : null}
+          <span className="title">{project.repo_full_name ?? "No repository yet"}</span>
+          <span className={linked ? "orx-pill orx-pill--sync" : "orx-pill orx-pill--neutral"}>{linked ? "Connected" : "Not connected"}</span>
         </div>
         {linked ? (
-          <p className="caption m-0 text-muted">
-            <span className="text-text">Branch protection: </span>
-            {protection
-              ? PROTECTION_TEXT[protection].replace("{branch}", project.default_branch)
-              : "Not set up yet. The worker sets it within a minute of connecting."}
-            {project.github_protection_note ? <span className="mono-meta"> ({project.github_protection_note})</span> : null}
-          </p>
+          <>
+            <p className="caption m-0 text-muted">
+              <span className="text-text">Setup files: </span>
+              {project.repo_setup_at
+                ? "Committed. Agents in this repository follow the project's rules."
+                : `Not added${project.repo_setup_note ? `: ${project.repo_setup_note}` : "."}`}
+            </p>
+            {canEdit && !project.repo_setup_at && project.repo_full_name ? (
+              <RetrySetupButton projectId={project.id} slug={project.slug} repo={project.repo_full_name} />
+            ) : null}
+            <p className="caption m-0 text-muted">
+              <span className="text-text">Branch protection: </span>
+              {protection
+                ? PROTECTION_TEXT[protection].replace("{branch}", project.default_branch)
+                : "Not set up yet. The worker sets it within a minute of connecting."}
+              {project.github_protection_note ? <span className="mono-meta"> ({project.github_protection_note})</span> : null}
+            </p>
+            {canEdit && repos ? (
+              <details className="flex flex-col gap-3">
+                <summary className="caption cursor-pointer text-muted">Connect a different repository</summary>
+                <div className="pt-3">
+                  <ConnectRepoPanel projectId={project.id} slug={project.slug} repos={repos} current={null} />
+                </div>
+              </details>
+            ) : null}
+          </>
+        ) : canEdit && repos ? (
+          <ConnectRepoPanel projectId={project.id} slug={project.slug} repos={repos} current={project.repo_full_name} />
         ) : (
-          <p className="caption m-0 text-muted">
-            {canEdit
-              ? project.repo_full_name
-                ? "Install the App on the repository's account and give it access to this repository. GitHub opens in your browser, then sends you back here."
-                : "Set the repository above first."
-              : "A project owner can connect GitHub."}
-          </p>
+          <p className="caption m-0 text-muted">A project owner can connect GitHub.</p>
         )}
       </div>
     </section>

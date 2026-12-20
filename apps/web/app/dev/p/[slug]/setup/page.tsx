@@ -9,21 +9,25 @@ export default async function DevSetupPage({ searchParams }: { searchParams: Pro
   const { role: roleParam, step } = await searchParams;
   const snapshot = demoSnapshot();
   const role: SetupRole = roleParam === "builder" || roleParam === "viewer" ? roleParam : "owner";
-  const done = Number(step ?? "4");
+  const done = Number(step ?? "2");
   const facts: SetupFacts = {
     repoNamed: true,
-    githubLinked: done >= 4,
-    memberCount: done >= 6 ? 3 : 1,
-    taskCount: done >= 5 ? 29 : 0,
-    anyoneClaimed: done >= 7,
-    iClaimed: done >= 7,
+    githubLinked: done >= 2,
+    repoSetUp: done >= 2,
+    taskCount: done >= 3 ? 29 : 0,
+    memberCount: done >= 4 ? 3 : 1,
+    anyoneClaimed: done >= 5,
+    iClaimed: done >= 5,
   };
   return (
     <SetupGuide
-      project={snapshot.project}
+      project={done >= 2 ? snapshot.project : { ...snapshot.project, repo_full_name: null, github_installation_id: null, repo_setup_at: null }}
       role={role}
       progress={setupProgress(role, facts)}
       basePath={`/dev/p/${snapshot.project.slug}`}
+      repos={{ configured: true, error: false, repos: [{ fullName: "ny1ka/skyrun", defaultBranch: "main", private: true }, { fullName: "ny1ka/obby-kit", defaultBranch: "main", private: false }] }}
+      orx={{ signedIn: done >= 5, canSignIn: true }}
+      githubResult={null}
     />
   );
 }

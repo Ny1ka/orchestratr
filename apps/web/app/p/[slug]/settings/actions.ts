@@ -8,7 +8,6 @@ import {
   inviteAppLink,
   inviteExpiryDate,
   inviteMessage,
-  isValidRepoFullName,
 } from "@orchestratr/core";
 import { getCurrentUser } from "@/lib/data";
 import { desktopDownloadUrl } from "@/lib/env";
@@ -76,17 +75,15 @@ export interface UpdateProjectState {
 
 export async function updateProjectDetails(projectId: string, slug: string, _previous: UpdateProjectState, formData: FormData): Promise<UpdateProjectState> {
   const name = String(formData.get("name") ?? "").trim();
-  const repo = String(formData.get("repo") ?? "").trim();
   const branch = String(formData.get("branch") ?? "").trim() || "main";
 
   if (!name || name.length > 80) return { error: "Give the project a name under 80 characters.", saved: false };
-  if (repo && !isValidRepoFullName(repo)) return { error: "Use the owner/name form for the repository.", saved: false };
   if (!/^[A-Za-z0-9._/-]{1,100}$/.test(branch)) return { error: "That is not a valid branch name.", saved: false };
 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("projects")
-    .update({ name, repo_full_name: repo || null, default_branch: branch })
+    .update({ name, default_branch: branch })
     .eq("id", projectId)
     .select("id");
   if (error || !data?.length) return { error: "Only owners can change project details.", saved: false };

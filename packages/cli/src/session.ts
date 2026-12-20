@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { orxSessionFileName } from "@orchestratr/core";
 
 /** Where orx keeps per-user state (sessions). ORX_HOME overrides it, which tests use. */
 export function orxHome(): string {
@@ -12,8 +13,7 @@ export class SessionStore {
   private readonly path: string;
 
   constructor(supabaseUrl: string) {
-    const key = supabaseUrl.replace(/^https?:\/\//, "").replace(/[^a-zA-Z0-9.-]/g, "_");
-    this.path = join(orxHome(), `session-${key}.json`);
+    this.path = join(orxHome(), orxSessionFileName(supabaseUrl));
   }
 
   private read(): Record<string, string> {

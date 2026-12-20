@@ -139,3 +139,16 @@ Next.js reports `127.0.0.1` as `localhost` in a route handler's `request.url`, w
 - **Redirects inside the dashboard are relative** (`Location: /new`), resolved against the address the window actually used. Next.js still attaches the session cookies set during the request.
 - The earlier end-to-end test ran on `localhost:3000`, where both sides say `localhost`, which is how this slipped through; the route tests now run against `127.0.0.1`.
 
+
+## Projects set themselves up (Dec 20)
+
+Creating a project used to end in a terminal: `orx login`, `orx init <slug>` in a clone, commit and push, then install the GitHub App from Settings. The "URL" field (the project's slug) also looked like it wanted the GitHub link, and pasting one failed with "2 to 48 characters". Now a project is a name, a repository picked from a list, and a template.
+
+- **The slug is made from the name, never typed.** Collisions get `-2`…`-9`, then a random suffix.
+- **The GitHub App is installed per person, not per project** (`github_installations`, installation id and user id). Connecting GitHub happens once, before any project; the callback still checks that the GitHub account that approved is the one the person signs in with and that it can see the installation. The repository picker lists what those installations reach, through installation tokens the `github-link` function mints from the App's private key (an RS256 JWT signed with WebCrypto; GitHub's PKCS#1 key is wrapped as PKCS#8 first).
+- **Orchestratr commits the setup files itself**, in one commit through GitHub's git data API (`/connect`): the same plan `orx init` uses (`planRepoSetup` in `packages/core`), which merges into existing files and never replaces them. An empty repository gets its first file through the contents API. A failed commit leaves the repo linked and says why, with Try again; `repo_setup_at` and `repo_setup_note` record the outcome. The App gains Workflows (write) for the Roblox checks workflow.
+- **The dashboard signs `orx` in, through the browser.** Minting a session for `orx` on the server was rejected: it would let the server create sign-ins nobody approved. Instead, right after the app's own browser sign-in, the tab goes on to a second GitHub sign-in for `orx` (approved at once, since GitHub just saw the person) with PKCE, and the dashboard (which runs on the same computer) writes the session to the file `orx login` uses, mode 0600. The setup guide has a button for anyone signed in before this.
+- **`orx` installs its git hooks itself** the first time it runs in a repository (`orx mcp`, `orx claim` and friends), since nobody runs `orx init` any more.
+- **Getting the code is GitHub Desktop's "open repository" link** (`x-github-client://openRepo/https://github.com/<repo>`), with `git clone` behind a disclosure. The app hands that one scheme, for github.com repositories only, to the system.
+- **Without a GitHub App on the backend**, New project falls back to pasting the repository's GitHub link (any form: URL, `.git`, `git@github.com:`, `owner/name`) and `orx init`.
+- The GitHub App for the hosted backend is `orchestratr-app` ("Orchestratr" is reserved on GitHub), created with GitHub's manifest flow.

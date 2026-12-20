@@ -1,55 +1,33 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { PROJECT_TEMPLATES, slugify, TEMPLATE_IDS, type TemplateId } from "@orchestratr/core";
+import { PROJECT_TEMPLATES, TEMPLATE_IDS, type TemplateId } from "@orchestratr/core";
 import { Button, cx } from "@orchestratr/ui";
+import { RepoPicker } from "@/components/github/RepoPicker";
+import type { RepoList } from "@/lib/github-link";
 import { createProject, type CreateProjectState } from "./actions";
 
 const INITIAL_STATE: CreateProjectState = { error: null, fieldErrors: {} };
 
-export function CreateProjectForm() {
+/** Name, repository, template. Orchestratr does the rest: links the repo and commits its setup files. */
+export function CreateProjectForm({ repos }: { repos: RepoList }) {
   const [state, formAction, pending] = useActionState(createProject, INITIAL_STATE);
   const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
+  const [repo, setRepo] = useState("");
   const [template, setTemplate] = useState<TemplateId>("roblox");
+  const needsGitHub = repos.configured && !repos.error && repos.repos.length === 0;
 
   return (
     <form action={formAction} className="flex flex-col gap-5" noValidate>
       <Field label="Project name" error={state.fieldErrors.name}>
-        <input
-          className="input"
-          name="name"
-          required
-          maxLength={80}
-          autoFocus
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-            if (!slugEdited) setSlug(slugify(event.target.value));
-          }}
-        />
+        <input className="input" name="name" required maxLength={80} autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="Skyrun" />
       </Field>
 
-      <Field label="URL" error={state.fieldErrors.slug} hint={`/p/${slug || "your-project"}`}>
-        <input
-          className="input input--mono"
-          name="slug"
-          value={slug}
-          onChange={(event) => {
-            setSlugEdited(true);
-            setSlug(event.target.value);
-          }}
-        />
-      </Field>
-
-      <Field label="GitHub repository" error={state.fieldErrors.repo} hint="Optional now. Needed before agents can claim tasks.">
-        <input className="input input--mono" name="repo" placeholder="owner/name" autoComplete="off" spellCheck={false} />
-      </Field>
-
-      <Field label="Main branch" error={state.fieldErrors.branch}>
-        <input className="input input--mono" name="branch" defaultValue="main" spellCheck={false} />
-      </Field>
+      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+        <legend className="label mb-2">Repository</legend>
+        <RepoPicker list={repos} value={repo} onChange={setRepo} />
+        {state.fieldErrors.repo ? <p className="field-error m-0">{state.fieldErrors.repo}</p> : null}
+      </fieldset>
 
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
         <legend className="label mb-2">Template</legend>
@@ -75,21 +53,28 @@ export function CreateProjectForm() {
         </p>
       ) : null}
 
-      <div>
-        <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? "Creating project" : "Create project"}
+      <div className="flex flex-col items-start gap-2">
+        <Button type="submit" variant="primary" disabled={pending || needsGitHub}>
+          {pending ? "Setting up your project" : "Create project"}
         </Button>
+        <span className="caption text-muted" aria-live="polite">
+          {pending
+            ? "Linking the repository and adding Orchestratr's files to it. This takes a few seconds."
+            : needsGitHub
+              ? "Connect GitHub first, so you can pick the repository."
+              : "Orchestratr links the repository and adds its agent rules to it in one commit. You don't need a terminal."}
+        </span>
       </div>
     </form>
   );
 }
 
-function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {
+function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | undefined; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-2">
       <span className="label">{label}</span>
       {children}
-      {error ? <span className="field-error">{error}</span> : hint ? <span className="field-hint code">{hint}</span> : null}
+      {error ? <span className="field-error">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null}
     </label>
   );
 }

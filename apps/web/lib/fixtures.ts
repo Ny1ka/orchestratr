@@ -63,6 +63,8 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
       github_installation_id: 1,
       github_protection: "on",
       github_protection_note: null,
+      repo_setup_at: ago(60 * 24 * 47),
+      repo_setup_note: null,
       created_at: ago(60 * 24 * 48),
     },
     members: [
@@ -210,5 +212,5 @@ export function demoChartReleases(now: Date = new Date()): { created_at: string;
 }
 
 export function demoSetupFacts(): SetupFacts {
-  return { repoNamed: true, githubLinked: true, memberCount: 3, taskCount: 29, anyoneClaimed: true, iClaimed: true };
+  return { repoNamed: true, githubLinked: true, repoSetUp: true, memberCount: 3, taskCount: 29, anyoneClaimed: true, iClaimed: true };
 }

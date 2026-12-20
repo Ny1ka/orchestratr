@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { MEMBER_ROLE_LABELS } from "@orchestratr/core";
 import { AreaEditor } from "@/components/settings/AreaEditor";
 import { GitHubSection } from "@/components/settings/GitHubSection";
+import { listMyRepos } from "@/lib/github-actions";
 import { parseLinkResult } from "@/lib/github-link";
 import { PhaseEditor } from "@/components/settings/PhaseEditor";
 import { getInvites, getMyRole, getProjectSnapshot } from "@/lib/data";
@@ -30,7 +31,7 @@ export default async function SettingsPage({
   const areaTaskCounts: Record<string, number> = {};
   for (const task of snapshot.tasks) for (const areaId of task.area_ids) areaTaskCounts[areaId] = (areaTaskCounts[areaId] ?? 0) + 1;
   const isOwner = myRole === "owner";
-  const invites = isOwner ? await getInvites(project.id) : [];
+  const [invites, repos] = isOwner ? await Promise.all([getInvites(project.id), listMyRepos()]) : [[], null];
   const now = new Date();
 
   return (
@@ -44,7 +45,7 @@ export default async function SettingsPage({
         <ProjectDetailsForm project={project} canEdit={isOwner} />
       </section>
 
-      <GitHubSection project={project} canEdit={isOwner} result={parseLinkResult(github)} />
+      <GitHubSection project={project} canEdit={isOwner} result={parseLinkResult(github)} repos={repos} />
 
       <section className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="phases-heading">
         <div className="flex flex-col gap-1">

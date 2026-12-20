@@ -6,7 +6,9 @@ import type { CoordinationApi } from "./api/types";
 import type { ProjectConfig, Repo } from "./config";
 import { Coordinator, OrxError } from "./coordinator";
 
-export const MCP_SERVER_NAME = "orchestratr";
+import { MCP_SERVER_NAME } from "@orchestratr/core";
+
+export { MCP_SERVER_NAME };
 const HEARTBEAT_MS = 60_000;
 const WATCH_DEBOUNCE_MS = 250;
 

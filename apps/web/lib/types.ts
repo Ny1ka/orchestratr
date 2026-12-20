@@ -12,6 +12,10 @@ export interface ProjectRow {
   /** Branch protection on the default branch: on, unavailable (plan or permission), failed, or not yet tried. */
   github_protection: "on" | "unavailable" | "failed" | null;
   github_protection_note: string | null;
+  /** When Orchestratr's setup commit landed in the repo; null until it has. */
+  repo_setup_at: string | null;
+  /** Why the setup commit didn't land, when it didn't. */
+  repo_setup_note: string | null;
   created_at?: string;
 }
 

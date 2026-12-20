@@ -36,6 +36,10 @@ describe("app config", () => {
     expect(isExternalSafe("https://docs.github.com")).toBe(true);
     expect(isExternalSafe("javascript:alert(1)")).toBe(false);
     expect(isExternalSafe("file:///Applications")).toBe(false);
+    expect(isExternalSafe("x-github-client://openRepo/https://github.com/ny1ka/skyrun")).toBe(true);
+    expect(isExternalSafe("x-github-client://openRepo/https://evil.example/x/y")).toBe(false);
+    expect(isExternalSafe("x-github-client://somethingElse/https://github.com/ny1ka/skyrun")).toBe(false);
+    expect(isExternalSafe("vscode://file/etc/passwd")).toBe(false);
   });
 });
 
@@ -49,7 +53,10 @@ describe("orchestratr:// links", () => {
   });
 
   it("returns to Settings after linking GitHub, passing only known results", () => {
-    expect(deepLinkPath("orchestratr://p/blockstrike/settings?github=linked")).toBe("/p/blockstrike/settings?github=linked");
+    expect(deepLinkPath("orchestratr://p/blockstrike/settings?github=connected")).toBe("/p/blockstrike/settings?github=connected");
+    expect(deepLinkPath("orchestratr://p/blockstrike/setup?github=no-access")).toBe("/p/blockstrike/setup?github=no-access");
+    expect(deepLinkPath("orchestratr://new?github=connected")).toBe("/new?github=connected");
+    expect(deepLinkPath("orchestratr://new")).toBe("/new");
     expect(deepLinkPath("orchestratr://p/blockstrike/settings?github=<script>")).toBe("/p/blockstrike/settings");
   });
 

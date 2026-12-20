@@ -1,17 +1,16 @@
-// Results of connecting a project to the GitHub App, as the github-link Supabase function reports them.
+// Results of connecting GitHub, as the github-link Supabase function reports them.
 
-/** What the github-link Supabase function reports back, through the orchestratr:// link or its /start answer. */
-export type GitHubLinkResult = "linked" | "requested" | "not-configured" | "expired" | "not-owner" | "no-repo" | "no-access" | "failed";
+/** What the github-link Supabase function reports back, through the orchestratr:// link or its answers. */
+export type GitHubLinkResult = "connected" | "requested" | "not-configured" | "expired" | "not-owner" | "no-access" | "failed";
 
 const RESULT_TEXT: Record<GitHubLinkResult, { tone: "sync" | "conflict" | "neutral"; text: string }> = {
-  linked: { tone: "sync", text: "Connected. Branch protection is set up within a minute." },
-  requested: { tone: "neutral", text: "Install requested. An organization owner has to approve it on GitHub, then install again from here." },
-  "not-configured": { tone: "conflict", text: "This Orchestratr backend has no GitHub App set up yet, so merging and releases are off. See “GitHub App” in the README." },
-  expired: { tone: "conflict", text: "That install expired, or a different GitHub account finished it. Start again from here, signed in to GitHub as yourself." },
-  "not-owner": { tone: "conflict", text: "Only project owners can connect GitHub." },
-  "no-repo": { tone: "conflict", text: "Set the repository above first." },
-  "no-access": { tone: "conflict", text: "The App installation can't reach this repository, or you can't. Give the App access to it on GitHub." },
-  failed: { tone: "conflict", text: "GitHub didn't confirm the install. Try again." },
+  connected: { tone: "sync", text: "GitHub is connected." },
+  requested: { tone: "neutral", text: "GitHub sent your request to the organization's owners. Once one of them approves it, press Connect GitHub again." },
+  "not-configured": { tone: "conflict", text: "This copy of Orchestratr has no GitHub App set up, so it can't see your repositories." },
+  expired: { tone: "conflict", text: "That took too long, or a different GitHub account finished it. Try again, signed in to GitHub as yourself." },
+  "not-owner": { tone: "conflict", text: "Only project owners can connect a repository." },
+  "no-access": { tone: "conflict", text: "Orchestratr can't see that repository. Give it access on GitHub, then try again." },
+  failed: { tone: "conflict", text: "GitHub didn't confirm it. Try again." },
 };
 
 export function parseLinkResult(value: string | string[] | undefined | null): GitHubLinkResult | null {
@@ -20,4 +19,19 @@ export function parseLinkResult(value: string | string[] | undefined | null): Gi
 
 export function linkResultMessage(result: GitHubLinkResult): { tone: "sync" | "conflict" | "neutral"; text: string } {
   return RESULT_TEXT[result];
+}
+
+/** A repository the person's GitHub connection reaches. */
+export interface RepoOption {
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+}
+
+export interface RepoList {
+  /** False when this backend has no GitHub App, so repos can't be listed. */
+  configured: boolean;
+  repos: RepoOption[];
+  /** The list couldn't be loaded right now. */
+  error: boolean;
 }

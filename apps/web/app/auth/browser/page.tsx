@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
-import { isAuthCode, isBrowserSignInId } from "@orchestratr/core";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { dashboardOrigin, isAuthCode, isBrowserSignInId } from "@orchestratr/core";
 import { Logo } from "@/components/Logo";
 import { browserSignIns } from "@/lib/browser-signin";
+import { canSignInOrx, orxSignedInAs, orxSignInUrl } from "@/lib/orx-signin";
 
 // The address holds a one-time sign-in code: never send it on as a referrer.
 export const metadata: Metadata = { title: "Signed in", referrer: "no-referrer" };
@@ -24,6 +27,14 @@ export default async function BrowserSignInPage({ searchParams }: { searchParams
       ? browserSignIns.deliver(handoff, { kind: "code", code })
       : browserSignIns.deliver(handoff, { kind: "failed" });
     if (delivered) outcome = isAuthCode(code) ? "signed-in" : "failed";
+  }
+
+  // Sign the orx command in on the same trip, so coding agents work without a terminal. GitHub approves it at once,
+  // having just signed the person in; the tab ends on /auth/orx.
+  if (outcome === "signed-in" && canSignInOrx() && !orxSignedInAs()) {
+    const origin = dashboardOrigin("http://127.0.0.1/", (await headers()).get("host"));
+    const next = origin ? await orxSignInUrl(origin) : null;
+    if (next) redirect(next);
   }
 
   const text: Record<Outcome, { heading: string; body: string }> = {

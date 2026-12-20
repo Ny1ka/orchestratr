@@ -31,11 +31,13 @@ Orchestratr is one desktop app. There is no website: the app carries the whole d
 
 | Who | Steps |
 | --- | --- |
-| **The project owner** | Install the app and sign in with GitHub → create the project (pick the Roblox or Blank template) → `orx login` → `orx init <project>` in the repository and push the setup commit → connect GitHub → add tasks → invite the team → claim the first task |
-| **A teammate** | Install the app → open the invite link, or paste the invite code under **Join a project** → `orx login` → clone the repository and `orx init` → claim a task |
+| **The project owner** | Install the app and sign in with GitHub → connect GitHub and choose which repositories Orchestratr can see → name the project, pick its repository and a template → add tasks → invite the team → ask a coding agent to claim the first task |
+| **A teammate** | Install the app → open the invite link, or paste the invite code under **Join a project** → open the repository in GitHub Desktop → ask a coding agent to claim a task |
 | **A viewer** | Install the app and join: they follow along in it |
 
 An invite is a message to send however you like. It has the download link, an `orchestratr://join/…` link that opens the app on the join screen, and a code to paste in the app instead.
+
+Nobody needs a terminal. When a project is created, Orchestratr links the repository and commits its setup files to it (agent rules in `CLAUDE.md` and `AGENTS.md`, `.mcp.json`, `.codex/config.toml`, a Claude Code hook, `.orx/project.json`, and on Roblox projects the starter files) in one commit, through the GitHub App. Signing in to the app signs this computer's `orx` in too, and `orx` adds its git hooks the first time an agent runs it in the repository.
 
 The guide opens by itself after you create a project or accept an invite. The home page shows a **Finish setting up** card until it's done, and the guide stays in the project menu after that. Steps Orchestratr can check itself (GitHub connected, tasks added, team invited, first claim) turn green on their own. Steps on your own computer turn green with your first claim.
 
@@ -128,7 +130,7 @@ Each collaborator with their role, whether they're live, the task they hold (wit
 
 ### Settings
 
-Owners connect GitHub (install the Orchestratr GitHub App and see whether branch protection is on) and shape the project. Phases can be renamed, reordered, given target dates and weighted; the share column shows each phase's share of overall progress. File areas are sets of paths, and an exclusive area lets only one claim in at a time. **New Studio asset** adds an exclusive `Assets/<Name>` area for one exported model. On a live project, Settings also holds the project details (name, repo, default branch) and invite links with a role and an expiry. Settings and the setup guide live in the project menu, next to the project's name.
+Owners connect GitHub (install the Orchestratr GitHub App and see whether branch protection is on) and shape the project. Phases can be renamed, reordered, given target dates and weighted; the share column shows each phase's share of overall progress. File areas are sets of paths, and an exclusive area lets only one claim in at a time. **New Studio asset** adds an exclusive `Assets/<Name>` area for one exported model. On a live project, Settings also holds the project details (name, default branch), a way to connect a different repository, and invite links with a role and an expiry. Settings and the setup guide live in the project menu, next to the project's name.
 
 ![Settings: GitHub connection, phase editor and file areas](docs/screenshots/settings.png)
 
@@ -160,11 +162,11 @@ GitHub only. **Continue with GitHub in your browser** opens your default browser
 - Bounces explain themselves: conflicting files and hunks, the other tasks that touched those files, failed checks.
 - Version tags become releases with generated changelogs. A pull request merged by hand still closes its task.
 
-**For agents**: an MCP server (`orx mcp`) with `get_project_context`, `list_tasks`, `claim_task`, `release_task`, `update_task`, `declare_files`, `check_conflicts`, `record_contract_change`, `request_merge` and `log_progress`. Work is attributed to the agent from its MCP client name. `orx init` writes the rules every agent should follow into `CLAUDE.md` and `AGENTS.md`.
+**For agents**: an MCP server (`orx mcp`) with `get_project_context`, `list_tasks`, `claim_task`, `release_task`, `update_task`, `declare_files`, `check_conflicts`, `record_contract_change`, `request_merge` and `log_progress`. Work is attributed to the agent from its MCP client name. The setup commit puts the rules every agent should follow into `CLAUDE.md` and `AGENTS.md`.
 
 ## The Roblox template
 
-A project made from the Roblox template starts with phases (Prototype, Core gameplay, Polish, Launch) and file areas that match a Rojo layout: Server, Client, Shared, UI, and an exclusive Assets area. `orx init` writes the starter files, and never over anything that already exists:
+A project made from the Roblox template starts with phases (Prototype, Core gameplay, Polish, Launch) and file areas that match a Rojo layout: Server, Client, Shared, UI, and an exclusive Assets area. The setup commit (or `orx init`) adds the starter files, and never over anything that already exists:
 
 - `default.project.json` for Rojo, mapping `src/` into ReplicatedStorage.Shared, ServerScriptService, StarterGui and StarterPlayerScripts. Every mapped folder holds a real script.
 - `rokit.toml` pinning Rojo 7.8.1, Wally 0.3.2, Selene 0.33.0 and StyLua 2.7.0. `wally.toml`, `selene.toml`, `stylua.toml` and `.github/workflows/checks.yml` run `selene src` and `stylua --check src`, so the merge queue only lands code that passes.
@@ -221,23 +223,23 @@ The backend is one hosted Supabase project, so nobody needs Docker or a web host
 3. `npx supabase login`, then `npx supabase link --project-ref <project-ref>`.
 4. Create the tables: `npx supabase db push --remote`.
 5. Point sign-in at the app: set Authentication > URL Configuration > Site URL to `http://127.0.0.1:47616`, and add `http://127.0.0.1:47616/**` (the app) and `http://127.0.0.1:47615/callback` (`orx login`) to the redirect URLs.
-6. Deploy the GitHub functions: `npx supabase functions deploy github-link github-webhook --use-api --no-verify-jwt`. Until a GitHub App is set up (below), Settings says merging is off.
+6. Deploy the GitHub functions: `npx supabase functions deploy github-link github-webhook --use-api --no-verify-jwt`. Until a GitHub App is set up (below), new projects take a pasted GitHub link and set themselves up with `orx init`.
 
 To work on the dashboard itself, copy `apps/web/.env.example` to `apps/web/.env.local`, fill in the project URL and publishable key, add `http://localhost:3000/**` to the redirect URLs, and run `pnpm dev`. `pnpm --filter @orchestratr/desktop dev` runs the whole app from source. Loading the seed (`npx supabase db push --remote --include-seed`) adds a demo project you can join at `/join/demo-invite-token-for-local-dev-only-000000`; don't seed a project friends use.
 
 ### GitHub App and the merge worker
 
-Merging, branch protection and releases need a GitHub App and the worker. Without them everything else works, and Settings says GitHub isn't set up.
+The repository picker, the setup commit, merging, branch protection and releases need a GitHub App; merging and branch protection also need the worker.
 
-1. Create a GitHub App (Settings > Developer settings > GitHub Apps > New):
+1. Create a public GitHub App (Settings > Developer settings > GitHub Apps > New):
    - **Callback URL**: `https://<project-ref>.supabase.co/functions/v1/github-link/callback`. **Setup URL**: `https://<project-ref>.supabase.co/functions/v1/github-link/setup`, with **Redirect on update** ticked. Leave "Request user authorization (OAuth) during installation" off; the function runs that step itself.
    - **Webhook URL**: `https://<project-ref>.supabase.co/functions/v1/github-webhook`, with a random secret.
-   - **Repository permissions**: Administration (read and write, for branch protection), Contents (read and write), Pull requests (read and write), Checks (read), Commit statuses (read), Metadata (read).
-   - **Events**: Push, Pull request. (Installation events are always sent.)
+   - **Repository permissions**: Administration (read and write, for branch protection), Contents (read and write, for the setup commit), Pull requests (read and write), Workflows (read and write, for the Roblox checks workflow), Checks (read), Commit statuses (read), Metadata (read).
+   - **Events**: Push, Pull request, Check suite, Check run, Status. (Installation events are always sent.)
 2. Generate a client secret and a private key.
-3. Give the functions the App's details (they stay on Supabase, never in the app): `npx supabase secrets set GITHUB_APP_SLUG=… GITHUB_APP_CLIENT_ID=… GITHUB_APP_CLIENT_SECRET=… GITHUB_WEBHOOK_SECRET=…`.
+3. Give the functions the App's details (they stay on Supabase, never in the app): `npx supabase secrets set GITHUB_APP_SLUG=… GITHUB_APP_ID=… GITHUB_APP_PRIVATE_KEY=… GITHUB_APP_CLIENT_ID=… GITHUB_APP_CLIENT_SECRET=… GITHUB_WEBHOOK_SECRET=…`.
 4. Copy `apps/worker/.env.example` to `apps/worker/.env`, fill in `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`, then `pnpm --filter @orchestratr/worker build && pnpm --filter @orchestratr/worker start` on a computer that stays on. It needs Node 22+ and git 2.38+, and keeps one bare mirror per project in `WORKER_DATA_DIR`.
-5. In the project's Settings, click **Install the GitHub App**. GitHub opens in your browser; give the App access to the repo, approve, and GitHub sends you back to the app. You have to approve with the same GitHub account you sign in to Orchestratr with. Branch protection is switched on within a minute.
+5. People connect GitHub from **New project** (or the setup guide). GitHub opens in their browser; they choose which repositories the App can see, approve with the same GitHub account they sign in to Orchestratr with, and GitHub sends them back to the app. Branch protection is switched on within a minute of connecting, while the worker runs.
 
 `supabase/config.jsonc` mirrors these settings for people who run the optional local Docker stack (`npx supabase start`).
 
@@ -246,20 +248,20 @@ Merging, branch protection and releases need a GitHub App and the worker. Withou
 `orx` is how people and their agents take part. The desktop app installs it. To run it from source instead, build it with `pnpm --filter orchestratr build` and put `packages/cli/dist/orx.js` on your `PATH` as `orx` (for example `ln -s "$PWD/packages/cli/dist/orx.js" ~/.local/bin/orx`). From source it needs Node 22+; either way it needs git 2.38+.
 
 ```sh
-orx login                # once per machine (from source: add --url <supabase-url> --key <publishable-key>)
-orx init blockstrike     # in your clone: links the repo, writes agent rules, .mcp.json, hooks
+orx login                # once per machine; the desktop app does this when you sign in (from source: add --url <supabase-url> --key <publishable-key>)
+orx init blockstrike     # only without the GitHub App: links the repo, writes agent rules, .mcp.json, hooks
 orx claim 42             # claims #42 and creates .orx/worktrees/42-bomb-timer on orx/42-bomb-timer
 orx sync                 # fetch, rebase if clean, dry-run merges against main and teammates, push
 orx done                 # final sync and join the merge queue
 ```
 
-`orx init` commits nothing. It writes `.orx/project.json`, rules blocks in `CLAUDE.md` and `AGENTS.md`, `.mcp.json` (Claude Code), `.codex/config.toml` (Codex), a Claude Code pre-edit hook in `.claude/settings.json`, git `pre-commit` and `pre-push` hooks, and on Roblox projects the starter files. Commit everything except the git hooks so teammates get them too; the pre-commit hook allows exactly these files onto `main`.
+With the GitHub App, Orchestratr commits these files itself and `orx init` isn't needed. `orx init` commits nothing. It writes `.orx/project.json`, rules blocks in `CLAUDE.md` and `AGENTS.md`, `.mcp.json` (Claude Code), `.codex/config.toml` (Codex), a Claude Code pre-edit hook in `.claude/settings.json`, git `pre-commit` and `pre-push` hooks, and on Roblox projects the starter files. Commit everything except the git hooks so teammates get them too; the pre-commit hook allows exactly these files onto `main`.
 
 Other commands: `orx status`, `orx tasks`, `orx declare <glob>`, `orx progress <note>`, `orx release` and `orx logout`. Run `orx help` for the full list.
 
 ## Preview the UI without a backend
 
-`pnpm dev` in `apps/web`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions`, `/people`, `/settings` and `/setup`; `/setup?role=builder` shows a teammate's guide and `?step=1` to `7` shows an owner part way through). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
+`pnpm dev` in `apps/web`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions`, `/people`, `/settings` and `/setup`; `/setup?role=builder` shows a teammate's guide and `?step=0` to `5` shows an owner part way through). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
 
 ## Checks
 

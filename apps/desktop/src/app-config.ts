@@ -67,21 +67,32 @@ export function isBrowserSignInDone(target: string): boolean {
   }
 }
 
-/** Links the app hands to the system browser. Never file:, javascript: or custom schemes. */
+/**
+ * Links the app hands to the system. Web and mail links, and GitHub Desktop's "open this repository" link (the setup
+ * guide's way to get the code without a terminal). Never file:, javascript: or any other custom scheme.
+ */
 export function isExternalSafe(target: string): boolean {
   try {
-    const { protocol } = new URL(target);
-    return protocol === "https:" || protocol === "http:" || protocol === "mailto:";
+    const url = new URL(target);
+    if (url.protocol === "x-github-client:") return url.host === "openRepo" && /^\/https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url.pathname);
+    return url.protocol === "https:" || url.protocol === "http:" || url.protocol === "mailto:";
   } catch {
     return false;
   }
 }
 
-const GITHUB_RESULTS = new Set(["linked", "requested", "not-configured", "expired", "not-owner", "no-repo", "no-access", "failed"]);
+const GITHUB_RESULTS = new Set(["connected", "requested", "not-configured", "expired", "not-owner", "no-access", "failed"]);
+const PROJECT_PAGES = new Set(["setup", "settings"]);
+
+function githubQuery(url: URL): string {
+  const result = url.searchParams.get("github");
+  return result && GITHUB_RESULTS.has(result) ? `?github=${result}` : "";
+}
 
 /**
- * The dashboard page an orchestratr:// link opens, or null for anything else. Two shapes only:
- * orchestratr://join/<invite token>, and orchestratr://p/<slug>/settings?github=<result> (back from linking GitHub).
+ * The dashboard page an orchestratr:// link opens, or null for anything else. Only these shapes:
+ * orchestratr://join/<invite token>, and the pages GitHub sends people back to after connecting:
+ * orchestratr://new, orchestratr://p/<slug>/setup and orchestratr://p/<slug>/settings, each with ?github=<result>.
  */
 export function deepLinkPath(link: string): string | null {
   let url: URL;
@@ -94,10 +105,8 @@ export function deepLinkPath(link: string): string | null {
   // orchestratr://join/<token> parses with host "join"; orchestratr:///join/<token> with an empty host.
   const parts = [url.host, ...url.pathname.split("/")].filter(Boolean);
   if (parts.length === 2 && parts[0] === "join" && /^[A-Za-z0-9_-]{43}$/.test(parts[1]!)) return `/join/${parts[1]}`;
-  if (parts.length === 3 && parts[0] === "p" && /^[a-z0-9-]{1,64}$/.test(parts[1]!) && parts[2] === "settings") {
-    const result = url.searchParams.get("github");
-    return `/p/${parts[1]}/settings${result && GITHUB_RESULTS.has(result) ? `?github=${result}` : ""}`;
-  }
+  if (parts.length === 1 && parts[0] === "new") return `/new${githubQuery(url)}`;
+  if (parts.length === 3 && parts[0] === "p" && /^[a-z0-9-]{1,64}$/.test(parts[1]!) && PROJECT_PAGES.has(parts[2]!)) return `/p/${parts[1]}/${parts[2]}${githubQuery(url)}`;
   return null;
 }
 

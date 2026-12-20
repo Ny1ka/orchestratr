@@ -5,7 +5,7 @@ import type { CoordinationApi } from "./api/types";
 import { findRepo, readProjectConfig, readState, requireProjectConfig, writeProjectConfig, type Repo } from "./config";
 import { Coordinator, OrxError } from "./coordinator";
 import { claudePreEditHook, preCommitHook } from "./hooks";
-import { setUpRepo } from "./init";
+import { installGitHooks, setUpRepo } from "./init";
 import { browserLogin, connect, resolveServer, saveServer } from "./login";
 import { runMcpServer } from "./mcp";
 
@@ -63,9 +63,19 @@ interface Session {
   coordinator: Coordinator;
 }
 
+/**
+ * The git hooks keep work off the main branch. Orchestratr commits the project link to the repo itself now, so nobody
+ * runs `orx init` on their own clone: orx adds the hooks the first time it's used there. Never replaces a hook it
+ * didn't write.
+ */
+async function ensureHooks(repo: Repo): Promise<void> {
+  await installGitHooks(repo).catch(() => undefined);
+}
+
 async function openSession(): Promise<Session> {
   const repo = await findRepo();
   const config = requireProjectConfig(repo);
+  await ensureHooks(repo);
   const { api } = connect(config);
   await api.currentUserId();
   return { repo, api, coordinator: new Coordinator(repo, config, api, detectAgent(process.env.ORX_AGENT ?? "human")) };
@@ -253,6 +263,7 @@ async function mcp(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { agent: { type: "string" } } });
   const repo = await findRepo();
   const config = requireProjectConfig(repo);
+  await ensureHooks(repo);
   const { api } = connect(config);
   const running = await runMcpServer({ repo, config, api, version: VERSION, ...(values.agent ? { agent: values.agent } : {}) }, new StdioServerTransport());
   await new Promise<void>((resolve) => {

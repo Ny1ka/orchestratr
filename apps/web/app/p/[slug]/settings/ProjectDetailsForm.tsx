@@ -17,10 +17,6 @@ export function ProjectDetailsForm({ project, canEdit }: { project: ProjectRow; 
         <input className="input" name="name" defaultValue={project.name} disabled={!canEdit} maxLength={80} />
       </label>
       <label className="flex flex-col gap-2">
-        <span className="label">GitHub repository</span>
-        <input className="input input--mono" name="repo" defaultValue={project.repo_full_name ?? ""} placeholder="owner/name" disabled={!canEdit} spellCheck={false} />
-      </label>
-      <label className="flex flex-col gap-2">
         <span className="label">Main branch</span>
         <input className="input input--mono" name="branch" defaultValue={project.default_branch} disabled={!canEdit} spellCheck={false} />
       </label>

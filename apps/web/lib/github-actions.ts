@@ -1,0 +1,58 @@
+"use server";
+
+import { parseRepoInput } from "@orchestratr/core";
+import { revalidatePath } from "next/cache";
+import { supabasePublicEnv } from "@/lib/env";
+import { type GitHubLinkResult, parseLinkResult, type RepoList, type RepoOption } from "@/lib/github-link";
+import { createClient } from "@/lib/supabase/server";
+
+// The github-link Supabase function holds the GitHub App's keys; these ask it things as the signed-in person.
+
+/** The GitHub page that installs the App (and lets the person choose repos), or why there isn't one. */
+export async function startGitHubConnect(projectId?: string): Promise<{ url: string | null; result: GitHubLinkResult | null }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke<{ url?: unknown; result?: unknown }>("github-link/start", { body: projectId ? { projectId } : {} });
+  if (error || !data) return { url: null, result: "failed" };
+  if (typeof data.url === "string" && data.url.startsWith("https://github.com/")) return { url: data.url, result: null };
+  return { url: null, result: parseLinkResult(typeof data.result === "string" ? data.result : null) ?? "failed" };
+}
+
+export async function listMyRepos(): Promise<RepoList> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke<{ configured?: unknown; repos?: unknown }>("github-link/repos", { body: {} });
+  if (error || !data) return { configured: true, repos: [], error: true };
+  const repos = Array.isArray(data.repos)
+    ? data.repos.flatMap((repo): RepoOption[] => {
+        const value = repo as { fullName?: unknown; defaultBranch?: unknown; private?: unknown };
+        return typeof value.fullName === "string" && typeof value.defaultBranch === "string"
+          ? [{ fullName: value.fullName, defaultBranch: value.defaultBranch, private: value.private === true }]
+          : [];
+      })
+    : [];
+  return { configured: data.configured !== false, repos, error: false };
+}
+
+export interface ConnectOutcome {
+  result: GitHubLinkResult;
+  /** Whether Orchestratr's files went into the repo: committed, already there, or GitHub refused (with why). */
+  setup: "committed" | "unchanged" | "failed" | null;
+  note: string | null;
+}
+
+/** Links the repository to the project and has Orchestratr commit its setup files to it. Owners only. */
+export async function connectRepo(projectId: string, slug: string, repo: string): Promise<ConnectOutcome> {
+  const fullName = parseRepoInput(repo);
+  if (!fullName) return { result: "no-access", setup: null, note: null };
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke<{ result?: unknown; setup?: unknown; note?: unknown }>("github-link/connect", {
+    body: { projectId, repo: fullName, publishableKey: supabasePublicEnv().publishableKey },
+  });
+  revalidatePath(`/p/${slug}`, "layout");
+  if (error || !data) return { result: "failed", setup: null, note: null };
+  const setup = data.setup === "committed" || data.setup === "unchanged" || data.setup === "failed" ? data.setup : null;
+  return {
+    result: parseLinkResult(typeof data.result === "string" ? data.result : null) ?? "failed",
+    setup,
+    note: typeof data.note === "string" ? data.note : null,
+  };
+}

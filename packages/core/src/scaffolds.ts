@@ -1,4 +1,4 @@
-import type { TemplateId } from "./templates";
+import type { TemplateId } from "./templates.ts";
 
 export interface ScaffoldFile {
   path: string;
