@@ -18,7 +18,7 @@ export function AgentChip({ agent, compact = false }: AgentChipProps) {
   const display = AGENT_DISPLAY[agent];
   return (
     <span className={cx("orx-agent", display.colorClass)} title={compact ? display.name : undefined}>
-      <i aria-hidden={compact ? undefined : true}>{display.monogram}</i>
+      <i aria-hidden>{display.monogram}</i>
       {compact ? <span className="sr-only">{display.name}</span> : display.name}
     </span>
   );

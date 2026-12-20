@@ -12,7 +12,15 @@ export const getCurrentUser = cache(async (): Promise<UserRow | null> => {
   const userId = claimsData?.claims?.sub;
   if (!userId) return null;
   const { data } = await supabase.from("users").select("id, github_login, display_name, avatar_url").eq("id", userId).maybeSingle();
-  return (data as UserRow | null) ?? null;
+  if (data) return data as UserRow;
+  const metadata = (claimsData.claims.user_metadata ?? {}) as Record<string, unknown>;
+  const login = typeof metadata.user_name === "string" ? metadata.user_name : null;
+  return {
+    id: userId,
+    github_login: login,
+    display_name: (typeof metadata.full_name === "string" && metadata.full_name) || login || claimsData.claims.email || "You",
+    avatar_url: typeof metadata.avatar_url === "string" ? metadata.avatar_url : null,
+  };
 });
 
 export async function requireUser(): Promise<UserRow> {

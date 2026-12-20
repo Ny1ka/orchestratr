@@ -24,3 +24,8 @@ Choices the spec left open, one line of reasoning each. Newest at the bottom.
 - **A project always keeps one owner.** A trigger blocks removing or demoting the last owner. Deleting the whole project still works. Side effect: an account that is the sole owner of a project can't be deleted until ownership moves.
 - **Column-level update grants:** people can change only their `display_name`, never their `github_login`. Memberships can change only `role`.
 - **Sign-out checks the `Origin` header** so another site can't sign people out with a hidden form.
+
+## Distribution
+
+- **Friends download one app, and nobody needs Docker.** The backend is a hosted Supabase project plus the dashboard on Vercel. The person hosting sets that up once. Friends get a desktop app (Tauri shell over the dashboard, bundling the `orx` CLI and MCP server) in M4. This replaces the spec's "skip native for v1", because the owner wants a download-and-run experience.
+- **Local development uses the hosted Supabase project**, not `supabase start`. `supabase db push` works without Docker.

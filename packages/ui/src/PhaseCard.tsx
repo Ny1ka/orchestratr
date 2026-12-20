@@ -8,6 +8,7 @@ export interface PhaseCardProps {
   fraction: number;
   doneCount: number;
   taskCount: number;
+  /** A short date such as "Jan 10"; the card adds Done, Due or Overdue. */
   dateLabel: string | null;
   overdue?: boolean;
 }
@@ -24,7 +25,11 @@ export function PhaseCard({ name, status, fraction, doneCount, taskCount, dateLa
         <span>
           {doneCount} of {taskCount} tasks
         </span>
-        {dateLabel ? <span className={overdue ? "orx-phase__date--overdue" : undefined}>{overdue ? `Overdue · ${dateLabel}` : dateLabel}</span> : null}
+        {dateLabel ? (
+          <span className={overdue ? "orx-phase__date--overdue" : undefined}>
+            {status === "done" ? `Done ${dateLabel}` : overdue ? `Overdue · ${dateLabel}` : `Due ${dateLabel}`}
+          </span>
+        ) : null}
       </div>
     </div>
   );

@@ -14,17 +14,19 @@ A coordination layer for software projects where several people build with their
 | `supabase` | Migrations, seed data, local config and database tests |
 | `docs` | Decisions and the design-system reference |
 
-## Run it locally
+## Run it (no Docker)
 
-Needs Node 22+, pnpm 10, Docker, and the Supabase CLI (`npx supabase`).
+Orchestratr runs against a hosted Supabase project, so nobody needs Docker. Only the person hosting a deployment does this setup once. Friends will just download the app (see `docs/DECISIONS.md`, "Distribution").
 
 1. `pnpm install`
-2. Create a GitHub OAuth app with callback URL `http://127.0.0.1:54321/auth/v1/callback`. Copy `supabase/.env.example` to `supabase/.env` and fill in its id and secret.
-3. `npx supabase start`. This applies the migrations and loads `supabase/seed.sql`.
-4. Copy `apps/web/.env.example` to `apps/web/.env.local`, then set the URL and publishable key that `supabase start` printed.
+2. Create a free project at supabase.com. Under Authentication > Providers, enable GitHub using a GitHub OAuth app whose callback URL is `https://<project-ref>.supabase.co/auth/v1/callback`. Under Authentication > URL Configuration, add `http://localhost:3000/**` to the redirect URLs.
+3. Apply the schema: `npx supabase link --project-ref <project-ref>`, then `npx supabase db push`. Add `--include-seed` to also load the demo project.
+4. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill in the project URL and publishable key (Settings > API).
 5. `pnpm dev`, then open http://localhost:3000.
 
-To see the seeded demo project, sign in and open `/join/demo-invite-token-for-local-dev-only-000000`. That invite exists only in the local seed.
+With the seed loaded, sign in and open `/join/demo-invite-token-for-local-dev-only-000000` to join the demo project. Don't seed a production project.
+
+`supabase/config.jsonc` is only for people who choose to run the optional local Docker stack (`npx supabase start`).
 
 ## Checks
 

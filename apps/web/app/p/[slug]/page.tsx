@@ -86,9 +86,7 @@ export default async function ProjectHomePage({ params }: { params: Promise<{ sl
           {phases.map((phase) => {
             const statuses = statusesByPhase.get(phase.id) ?? [];
             const overdue = phase.status !== "done" && phase.target_date !== null && isPastCalendarDate(phase.target_date);
-            const dateLabel = phase.target_date
-              ? `${phase.status === "done" ? "Done" : "Due"} ${formatCalendarDate(phase.target_date)}`
-              : null;
+            const dateLabel = phase.target_date ? formatCalendarDate(phase.target_date) : null;
             return (
               <PhaseCard
                 key={phase.id}

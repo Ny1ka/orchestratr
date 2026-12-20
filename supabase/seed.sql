@@ -1,14 +1,15 @@
 -- Local development seed: a demo Roblox project shaped like the design-system preview.
 -- Demo users cannot sign in; sign in with GitHub and accept the printed invite to join the demo.
 
-insert into auth.users (instance_id, id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+insert into auth.users (instance_id, id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+                        confirmation_token, recovery_token, email_change_token_new, email_change)
 values
   ('00000000-0000-0000-0000-000000000000', '11111111-1111-4111-8111-111111111111', 'authenticated', 'authenticated', 'nia@example.com',
-   '{"provider":"github"}', '{"user_name":"nia-w","full_name":"Nia Wanjiru"}', now(), now()),
+   '{"provider":"github"}', '{"user_name":"nia-w","full_name":"Nia Wanjiru"}', now(), now(), '', '', '', ''),
   ('00000000-0000-0000-0000-000000000000', '22222222-2222-4222-8222-222222222222', 'authenticated', 'authenticated', 'aidan@example.com',
-   '{"provider":"github"}', '{"user_name":"aidank","full_name":"Aidan Kim"}', now(), now()),
+   '{"provider":"github"}', '{"user_name":"aidank","full_name":"Aidan Kim"}', now(), now(), '', '', '', ''),
   ('00000000-0000-0000-0000-000000000000', '33333333-3333-4333-8333-333333333333', 'authenticated', 'authenticated', 'noor@example.com',
-   '{"provider":"github"}', '{"user_name":"noor-o","full_name":"Noor Okafor"}', now(), now());
+   '{"provider":"github"}', '{"user_name":"noor-o","full_name":"Noor Okafor"}', now(), now(), '', '', '', '');
 
 insert into public.projects (id, name, slug, repo_full_name, default_branch, template, current_version, next_task_number, created_by)
 values ('aaaaaaaa-0000-4000-8000-000000000001', 'Blockstrike', 'blockstrike', 'example/blockstrike', 'main', 'roblox', 'v0.4.2', 48,

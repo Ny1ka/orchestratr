@@ -20,7 +20,7 @@ export default async function ProjectLayout({ children, params }: { children: Re
         <div className="px-2">
           <Wordmark />
         </div>
-        <ProjectSwitcher current={project} projects={projects} />
+        <ProjectSwitcher key={project.id} current={project} projects={projects} />
         <RailNav slug={project.slug} />
         <div className="mt-auto flex flex-col gap-1">
           <form action={toggleTheme}>
