@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BROWSER_SIGNIN_TTL_MS, BrowserSignIns, isAuthCode, isBrowserSignInId, newBrowserSignInId } from "../src";
+import { BROWSER_SIGNIN_TTL_MS, BrowserSignIns, dashboardOrigin, isAuthCode, isBrowserSignInId, isOwnRequest, newBrowserSignInId } from "../src";
 
 const CODE = "4f1c2b0e-9a8d-4c3b-a2f1-0e9d8c7b6a5f";
 
@@ -47,5 +47,27 @@ describe("browser sign-in handoff", () => {
     for (const each of ids) expect(signIns.deliver(each, { kind: "code", code: CODE })).toBe(true);
     expect(signIns.claim(ids[0]!)).toBeNull();
     expect(signIns.claim(ids[50]!)).toEqual({ kind: "code", code: CODE });
+  });
+});
+
+describe("dashboard origin", () => {
+  // Next.js hands route handlers request.url with 127.0.0.1 rewritten to localhost.
+  const url = "http://localhost:47616/auth/browser/claim";
+
+  it("trusts the Host the window used, not request.url", () => {
+    expect(dashboardOrigin(url, "127.0.0.1:47616")).toBe("http://127.0.0.1:47616");
+    expect(isOwnRequest(url, "127.0.0.1:47616", "http://127.0.0.1:47616")).toBe(true);
+    expect(isOwnRequest(url, "127.0.0.1:47616", null)).toBe(true);
+    expect(isOwnRequest("http://localhost:3000/x", "localhost:3000", "http://localhost:3000")).toBe(true);
+  });
+
+  it("refuses other sites, other ports and non-local hosts", () => {
+    expect(isOwnRequest(url, "127.0.0.1:47616", "https://evil.example")).toBe(false);
+    expect(isOwnRequest(url, "127.0.0.1:47616", "http://127.0.0.1:3000")).toBe(false);
+    // DNS rebinding: evil.example resolved to 127.0.0.1, so Host and Origin agree but aren't local.
+    expect(isOwnRequest(url, "evil.example:47616", "http://evil.example:47616")).toBe(false);
+    expect(dashboardOrigin(url, null)).toBeNull();
+    expect(dashboardOrigin(url, "127.0.0.1:47616/path")).toBeNull();
+    expect(dashboardOrigin(url, "user@127.0.0.1:47616")).toBeNull();
   });
 });

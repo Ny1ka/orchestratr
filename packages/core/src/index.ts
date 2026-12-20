@@ -19,3 +19,4 @@ export * from "./contracts";
 export * from "./spotlight";
 export * from "./setup";
 export * from "./browser-signin";
+export * from "./local-origin";

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isBrowserSignInId } from "@orchestratr/core";
+import { isBrowserSignInId, isOwnRequest } from "@orchestratr/core";
 import { browserSignIns } from "@/lib/browser-signin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -14,8 +14,7 @@ function reply(status: ClaimStatus, httpStatus = 200) {
  * PKCE verifier cookie only that window holds, and the session cookies are set on this response.
  */
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin");
-  if (origin !== null && origin !== new URL(request.url).origin) return reply("failed", 403);
+  if (!isOwnRequest(request.url, request.headers.get("host"), request.headers.get("origin"))) return reply("failed", 403);
   if (!request.headers.get("content-type")?.startsWith("application/json")) return reply("failed", 415);
 
   const body = (await request.json().catch(() => null)) as { handoff?: unknown } | null;

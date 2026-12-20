@@ -131,3 +131,11 @@ Signing in inside the app window meant typing a GitHub password there: no passke
 - **A freshly updated app never reuses the old copy's dashboard.** The dashboard reports its version at `/health`; the app reuses a dashboard on its port only when the versions match, and otherwise waits up to 15 seconds for the old one to exit.
 - **Checks:** quietly 5 seconds after launch (a dialog only when there's something newer, and not again for a version the person put off), and on demand from the menu.
 
+## The dashboard's own address (Dec 20)
+
+Next.js reports `127.0.0.1` as `localhost` in a route handler's `request.url`, while the desktop window lives at `http://127.0.0.1:47616`. Comparing the browser's `Origin` with `request.url` refused the window's own sign-in claim and sign-out (shipped in 0.1.1 and 0.1.2: "GitHub sign-in didn't finish"), and redirects built from it sent the window to `localhost`, which the app treats as outside. Now:
+
+- **Same-site checks use the Host header** (`isOwnRequest` in `packages/core`), accepting only `127.0.0.1`, `localhost` and `[::1]`, so a page that points its own domain at 127.0.0.1 (DNS rebinding) is still refused.
+- **Redirects inside the dashboard are relative** (`Location: /new`), resolved against the address the window actually used. Next.js still attaches the session cookies set during the request.
+- The earlier end-to-end test ran on `localhost:3000`, where both sides say `localhost`, which is how this slipped through; the route tests now run against `127.0.0.1`.
+
