@@ -82,9 +82,17 @@ insert into public.merge_queue (project_id, claim_id, pr_number, position, state
   ('aaaaaaaa-0000-4000-8000-000000000001', 'eeeeeeee-0000-4000-8000-000000000039', 61, 1, 'queued');
 
 insert into public.releases (project_id, tag, sha, changelog_md, created_at) values
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.0', '1a2b3c4', '- Round state machine\n- Team assignment', now() - interval '9 days'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.1', '5d6e7f8', '- Damage and armor model\n- Ammo and reload', now() - interval '4 days'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.2', '9f2c1ab', '- Kill feed\n- Team scores\n- Round timer', now() - interval '2 hours');
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.0', '1a2b3c4', E'- Round state machine\n- Team assignment', now() - interval '9 days'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.1', '5d6e7f8', E'- Damage and armor model\n- Ammo and reload', now() - interval '4 days'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.2', '9f2c1ab', E'- Kill feed\n- Team scores\n- Round timer', now() - interval '2 hours');
+
+-- Demo invite: token "demo-invite-token-for-local-dev-only-000000" (local seed only, never in production).
+insert into public.invites (project_id, token_hash, role, expires_at, max_uses, created_by)
+values ('aaaaaaaa-0000-4000-8000-000000000001', public.hash_invite_token('demo-invite-token-for-local-dev-only-000000'),
+        'builder', now() + interval '30 days', null, '11111111-1111-4111-8111-111111111111');
+
+-- Replace the events the triggers just logged with a hand-written history that has realistic times.
+delete from public.events where project_id = 'aaaaaaaa-0000-4000-8000-000000000001';
 
 insert into public.events (project_id, actor_id, agent, type, payload_json, created_at) values
   ('aaaaaaaa-0000-4000-8000-000000000001', '33333333-3333-4333-8333-333333333333', 'claude-code', 'claim_started', '{"task_number":39,"title":"Weapon recoil patterns","branch":"orx/39-recoil"}', now() - interval '65 minutes'),
@@ -93,8 +101,3 @@ insert into public.events (project_id, actor_id, agent, type, payload_json, crea
   ('aaaaaaaa-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222', 'codex', 'claim_started', '{"task_number":47,"title":"Round-end scoreboard UI","branch":"orx/47-scoreboard"}', now() - interval '12 minutes'),
   ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'claude-code', 'sync_overlap', '{"area":"Shared/Combat","files":2}', now() - interval '9 minutes'),
   ('aaaaaaaa-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222', 'codex', 'merged', '{"task_number":45,"branch":"orx/45-ammo-pickups"}', now() - interval '4 minutes');
-
--- Demo invite: token "demo-invite-token-for-local-dev-only-000000" (local seed only, never in production).
-insert into public.invites (project_id, token_hash, role, expires_at, max_uses, created_by)
-values ('aaaaaaaa-0000-4000-8000-000000000001', public.hash_invite_token('demo-invite-token-for-local-dev-only-000000'),
-        'builder', now() + interval '30 days', null, '11111111-1111-4111-8111-111111111111');
