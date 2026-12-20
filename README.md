@@ -28,6 +28,10 @@ With the seed loaded, sign in and open `/join/demo-invite-token-for-local-dev-on
 
 `supabase/config.jsonc` is only for people who choose to run the optional local Docker stack (`npx supabase start`).
 
+## Preview the UI without a backend
+
+`pnpm dev`, then open http://localhost:3000/dev/p/blockstrike (also `/board` and `/settings`). These routes render the demo project from fixtures and exist only in development.
+
 ## Checks
 
 ```sh

@@ -29,3 +29,14 @@ Choices the spec left open, one line of reasoning each. Newest at the bottom.
 
 - **Friends download one app, and nobody needs Docker.** The backend is a hosted Supabase project plus the dashboard on Vercel. The person hosting sets that up once. Friends get a desktop app (Tauri shell over the dashboard, bundling the `orx` CLI and MCP server) in M4. This replaces the spec's "skip native for v1", because the owner wants a download-and-run experience.
 - **Local development uses the hosted Supabase project**, not `supabase start`. `supabase db push` works without Docker.
+
+## M1
+
+- **Live updates use Supabase Realtime `postgres_changes` plus `router.refresh()`**, debounced 250 ms. Each view re-renders from the server with the same RLS-checked queries, instead of patching client caches table by table.
+- **Pure view-model builders** (`apps/web/lib/views.ts`) turn raw rows into what each screen shows. The real loader and the development-only previews at `/dev/p/<slug>` share them. The previews render fixtures with no backend, so the UI can be checked without signing in, and they return 404 outside `next dev`.
+- **Events come from triggers**: task created or moved, claim started or released, phase completed. That way the board, the CLI and the worker all log the same way.
+- **Task numbers are assigned by a trigger** from `projects.next_task_number` and can't be changed afterwards. Clients can't pick or spoof them.
+- **Board columns shrink to fit** (`minmax(0, 272px)`) instead of being fixed at 272px. Five fixed columns would scroll sideways on a 1440px laptop.
+- **Done sorts by most recently moved** and shows 10 until "Show all". Other columns use a float `order`, with new positions halfway between neighbours.
+- **Keyboard moves read keys on `window` while moving**, because the card remounts when it changes column and must not drop keystrokes.
+- **The header sync pill is the worst state across active claims.** A claim with no sync report yet counts as In sync; one with no heartbeat for 24 hours counts as Stale. A queued claim shows its queue position.

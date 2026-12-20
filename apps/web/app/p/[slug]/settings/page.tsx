@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { MEMBER_ROLE_LABELS } from "@orchestratr/core";
-import { getInvites, getMyRole, getProjectBySlug } from "@/lib/data";
+import { PhaseEditor } from "@/components/settings/PhaseEditor";
+import { getInvites, getMyRole, getProjectSnapshot } from "@/lib/data";
 import { formatRelativeExpiry } from "@/lib/format";
 import { revokeInvite } from "./actions";
+import { addPhase, deletePhase, reorderPhases, updatePhase } from "./phase-actions";
 import { InviteForm } from "./InviteForm";
 import { ProjectDetailsForm } from "./ProjectDetailsForm";
 
@@ -10,8 +12,11 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const project = await getProjectBySlug(slug);
+  const snapshot = await getProjectSnapshot(slug);
+  const { project } = snapshot;
   const myRole = await getMyRole(project.id);
+  const taskCounts: Record<string, number> = {};
+  for (const task of snapshot.tasks) if (task.phase_id) taskCounts[task.phase_id] = (taskCounts[task.phase_id] ?? 0) + 1;
   const isOwner = myRole === "owner";
   const invites = isOwner ? await getInvites(project.id) : [];
   const now = new Date();
@@ -25,6 +30,26 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
           Project
         </h2>
         <ProjectDetailsForm project={project} canEdit={isOwner} />
+      </section>
+
+      <section className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="phases-heading">
+        <div className="flex flex-col gap-1">
+          <h2 id="phases-heading" className="label m-0">
+            Phases
+          </h2>
+          <p className="caption m-0 text-muted">Overall progress is the weighted average of phases. One phase is current at a time.</p>
+        </div>
+        <PhaseEditor
+          phases={snapshot.phases}
+          taskCounts={taskCounts}
+          canEdit={isOwner}
+          actions={{
+            addPhase: addPhase.bind(null, project.slug, project.id),
+            updatePhase: updatePhase.bind(null, project.slug),
+            reorderPhases: reorderPhases.bind(null, project.slug, project.id),
+            deletePhase: deletePhase.bind(null, project.slug),
+          }}
+        />
       </section>
 
       {isOwner ? (
