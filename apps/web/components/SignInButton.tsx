@@ -113,7 +113,6 @@ export function SignInButton({ next = "/", inBrowser = false }: { next?: string;
       <Button variant="primary" onClick={start} disabled={phase.kind === "starting"} className="justify-center">
         {phase.kind === "starting" ? "Opening GitHub" : inBrowser ? "Continue with GitHub in your browser" : "Continue with GitHub"}
       </Button>
-      {inBrowser ? <p className="caption m-0 text-muted">Opens your browser, so your passkey and saved GitHub login work.</p> : null}
       {error ? (
         <p className="field-error" role="alert">
           {error}
