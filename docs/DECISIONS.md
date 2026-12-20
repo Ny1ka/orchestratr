@@ -79,7 +79,7 @@ Choices the spec left open, one line of reasoning each. Newest at the bottom.
 - **Timeline is drawn with CSS, not a chart library.** Phases run back to back: each starts where the previous ends, and the first starts two weeks before its target. Markers are positioned by percentage, and the release popovers open on hover or keyboard focus, so it works without JavaScript and is accessible by tab.
 - **Agents hear about merges from the watcher too.** "#N merged", "your merge bounced" and "main moved: #X by Y; for your #N: in sync / overlap / conflict" arrive as MCP notifications. A clean merged worktree is removed.
 
-## M4 (in progress)
+## M4
 
 - **Rojo, not Studio Script Sync.** Script Sync is still beta, skips attributes and tags, and warns that two people syncing the same script overwrite each other. Rojo maps whole folders from a checked-in `default.project.json`, which is what a git workflow needs.
 - **Tools are pinned in `rokit.toml`** (Rojo 7.8.1, Wally 0.3.2, Selene 0.33.0, StyLua 2.7.0). CI installs the same versions with `CompeyDev/setup-rokit` and runs `selene src` and `stylua --check src`; the merge queue merges only when they pass.
@@ -91,3 +91,11 @@ Choices the spec left open, one line of reasoning each. Newest at the bottom.
 - **The app installs an `orx` launcher, not a copy**: `~/.local/bin/orx` (macOS, Linux) or `%LOCALAPPDATA%\Orchestratr\bin\orx.cmd` (Windows), carrying the host's Supabase URL and publishable key as defaults. It only replaces a launcher it wrote, and asks before adding the folder to PATH (`~/.zprofile`, `~/.profile`, or the Windows user PATH through .NET, which never truncates it).
 - **The window shows only the dashboard and the sign-in hops** (Supabase, github.com). Everything else opens in the browser; `javascript:` and `file:` links are dropped. The renderer is sandboxed with context isolation and no Node.
 - **Builds are unsigned for now.** `.github/workflows/desktop.yml` builds the macOS, Windows and Linux downloads from repository variables. Signing needs an Apple Developer account and a Windows certificate, which is the host's call.
+- **The window also holds server redirects to the in-app list, and grants no browser permissions** except clipboard writes for the copy buttons.
+- **Design system v2 replaces the side rail with a top bar** of pill tabs (Home, Board, Timeline, Versions, People). Settings and the setup guide sit in the project menu, as the system says. The bar is sticky only on Board and Timeline.
+- **Geist Mono is the only typeface**, at the owner's request; the system pairs it with Geist. `--font-sans` points at Geist Mono in `apps/web/app/globals.css`, so switching back is one line. The fonts ship in the repo (`next/font/local`), so builds never fetch them.
+- **The spotlight's "this week" figure is tasks finished in the last seven days** (merged, or moved to Done by hand), not a percentage change. The server keeps no history of overall progress, and a count with its unit is what the system's delta chip asks for.
+- **The chart reads merge timestamps only**, up to 10,000 per range, in UTC days. The 300-event list the Timeline uses would undercount busy projects over 26 weeks.
+- **The setup guide checks what the server can see** (GitHub linked, tasks, teammates, a first claim). Steps on someone's computer (installing the app, `orx init`) can't be seen, so they turn green with the first claim, and the guide says so. Owners get seven steps; builders three; viewers none. The guide orders "push the setup commit" before "connect GitHub", because branch protection then refuses direct pushes to main.
+- **A `desktop-v*` tag publishes the installers as a GitHub release**, and `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` points the guide at it. With it unset, the guide says to ask the host for the link rather than guessing one.
+- **The glob helpers are closed to anon** (`20261220000010_glob_grants.sql`). They were created after the blanket revoke, so they had kept PUBLIC execute.

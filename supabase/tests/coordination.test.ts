@@ -115,6 +115,15 @@ describe("claim_task", () => {
     expect(await overlap(["src/Round/**"], ["src/**"])).toBe(true);
   });
 
+  it("keeps the glob helpers closed to anon, like every other function", async () => {
+    const can = async (role: string, fn: string) =>
+      (await db.query<{ v: boolean }>(`select has_function_privilege($1, $2, 'execute') as v`, [role, fn])).rows[0]!.v;
+    for (const fn of ["public.globs_may_overlap(text[], text[])", "public.glob_literal_prefix(text)"]) {
+      expect(await can("anon", fn)).toBe(false);
+      expect(await can("authenticated", fn)).toBe(true);
+    }
+  });
+
   it("refuses viewers and strangers", async () => {
     const viewer = "44444444-4444-4444-8444-444444444444";
     await db.query(`insert into auth.users (id, aud, role, email) values ($1, 'authenticated', 'authenticated', 'v@example.com')`, [viewer]);

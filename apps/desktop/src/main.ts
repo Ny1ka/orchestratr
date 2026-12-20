@@ -37,11 +37,18 @@ function createWindow(config: AppConfig): BrowserWindow {
     openExternal(url);
     return { action: "deny" };
   });
-  window.webContents.on("will-navigate", (event, url) => {
+  const keepInApp = (event: { preventDefault(): void }, url: string) => {
     if (isInAppUrl(url, config)) return;
     event.preventDefault();
     openExternal(url);
-  });
+  };
+  window.webContents.on("will-navigate", keepInApp);
+  // Server redirects skip will-navigate; hold them to the same list.
+  window.webContents.on("will-redirect", keepInApp);
+  // The dashboard needs no camera, microphone, notifications or other browser permissions; only the copy buttons write to the clipboard.
+  const allowed = (permission: string) => permission === "clipboard-sanitized-write";
+  window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) => callback(allowed(permission)));
+  window.webContents.session.setPermissionCheckHandler((_contents, permission) => allowed(permission));
   window.webContents.on("did-fail-load", (_event, code, description, url) => {
     if (code === -3) return;
     void dialog.showMessageBox(window, {
