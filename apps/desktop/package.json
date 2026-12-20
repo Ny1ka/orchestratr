@@ -8,7 +8,7 @@
   "author": "Orchestratr",
   "main": "dist/main.cjs",
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node build.mjs --skip-dashboard",
     "dev": "node build.mjs && electron .",
     "dist": "node build.mjs --release && electron-builder --publish never",
     "dist:mac": "node build.mjs --release && electron-builder --mac --publish never",
