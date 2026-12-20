@@ -35,6 +35,11 @@ export interface SyncOptions {
   push: boolean;
 }
 
+/** Matches the server's rule in claim_task; anything else is never passed to git. */
+export function isSafeBranchName(branch: string): boolean {
+  return /^orx\/[a-z0-9][a-z0-9._/-]{0,120}$/.test(branch) && !/\.\.|\/\/|\.lock$|\/$/.test(branch);
+}
+
 /** Other people's claims whose declared areas overlap this claim's lease. */
 export function leaseOverlapsFor(claim: Pick<LocalClaim, "claimId" | "globs">, work: readonly ActiveWork[]): LeaseOverlap[] {
   return work
@@ -89,7 +94,7 @@ export async function syncClaim(
   const overlaps: OverlapDetail[] = [];
 
   for (const other of work) {
-    if (other.claim_id === claim.claimId) continue;
+    if (other.claim_id === claim.claimId || !isSafeBranchName(other.branch)) continue;
     const otherRef = `${remote}/${other.branch}`;
     if (!(await git.refExists(otherRef))) continue;
     const otherBase = (await git.mergeBase(otherRef, mainRef)) ?? mainRef;

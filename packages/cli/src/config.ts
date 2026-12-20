@@ -30,6 +30,8 @@ export interface LocalClaim {
   claimedAt: string;
   /** Overlaps already reported for this claim, so watchers warn once per new overlap. */
   knownOverlaps?: string[];
+  /** What the last git dry-run found, ignoring leases. A cleared lease overlap only reports clean if this is clean. */
+  lastFileResult?: "clean" | "overlap" | "conflict";
 }
 
 export interface Warning {

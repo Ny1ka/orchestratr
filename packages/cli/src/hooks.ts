@@ -76,12 +76,22 @@ function nearestExisting(path: string): string {
 }
 
 /** git pre-commit: refuse commits on the default branch; warn about staged files outside the lease. */
+/** Files `orx init` writes. Committing only these to the default branch is how a team adopts Orchestratr. */
+export const SETUP_FILES = new Set([".orx/project.json", "CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude/settings.json", ".codex/config.toml", ".gitignore"]);
+
+/** git pre-commit: refuse commits on the default branch; warn about staged files outside the lease. */
 export async function preCommitHook(repo: Repo): Promise<HookAdvice> {
   const config = readProjectConfig(repo);
   if (!config) return { messages: [], block: false };
   const git = repo.git.at(repo.current);
+  // `git commit <paths>` stages into a temporary index; read that one, not the default.
+  const indexFile = process.env.GIT_INDEX_FILE;
+  const staged = (await git.raw(["diff", "--cached", "--name-only"], indexFile ? { env: { GIT_INDEX_FILE: indexFile } } : {})).stdout
+    .split("\n")
+    .filter(Boolean);
   const branch = await git.currentBranch();
-  if (branch === config.defaultBranch && process.env.ORX_ALLOW_MAIN_COMMIT !== "1") {
+  const setupOnly = staged.length > 0 && staged.every((file) => SETUP_FILES.has(file));
+  if (branch === config.defaultBranch && !setupOnly && process.env.ORX_ALLOW_MAIN_COMMIT !== "1") {
     return {
       messages: [
         `Orchestratr: commits go on task branches, not ${config.defaultBranch}. Claim a task (orx claim <number>) and commit in its worktree.`,
@@ -92,7 +102,6 @@ export async function preCommitHook(repo: Repo): Promise<HookAdvice> {
   }
   const claim = claimForPath(readState(repo), repo.current);
   if (!claim || claim.globs.length === 0) return { messages: [], block: false };
-  const staged = await git.lines(["diff", "--cached", "--name-only"]);
   const outside = staged.filter((file) => !matchesAnyGlob(file, claim.globs));
   if (outside.length === 0) return { messages: [], block: false };
   return {

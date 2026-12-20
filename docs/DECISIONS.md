@@ -56,5 +56,6 @@ Choices the spec left open, one line of reasoning each. Newest at the bottom.
 - **The Claude Code hook advises, never denies.** It returns `additionalContext` and leaves the permission decision to Claude Code. It reads only local state, so it adds no network round trip to each edit.
 - **Agent attribution comes from the MCP client's `initialize` name** (`claude-code`, `codex-mcp-client`, `cursor-vscode`, ...). `orx mcp --agent <name>` overrides it, and the CLI itself records `human`.
 - **CLI sign-in is GitHub OAuth through Supabase with PKCE** and a one-shot callback on `http://127.0.0.1:47615/callback`. The port is fixed so it can sit in Supabase's redirect allow-list. The session is stored in `~/.config/orchestratr/session-<host>.json` with mode 600 and is never printed.
-- **`orx` ships as one esbuild bundle** (`dist/orx.js`, about 2 MB, Node 20+), so the M4 desktop app can carry it as a single file.
+- **`orx` ships as one esbuild bundle** (`dist/orx.js`, about 2 MB). It needs Node 22+, whose built-in WebSocket Supabase Realtime uses, so the M4 desktop app can carry it as a single file.
 - **CLI tests run against PGlite and real git**: a bare origin, two clones, two people with separate state. The same migrations as production; realtime is simulated by an in-process emitter.
+- **Branch names are restricted to `orx/<lowercase name>`** by `claim_task`, and the CLI skips any other name it sees. Teammates' branch names go into each other's git commands, so they must never look like options or odd refs.

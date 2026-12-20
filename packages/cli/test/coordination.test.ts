@@ -77,6 +77,20 @@ describe("claim", () => {
     expect(events.rows.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("clears the overlap on the dashboard when the other claim is released", async () => {
+    await claimOk(f.nia, 1);
+    const omar = await claimOk(f.omar, 2);
+    await f.nia.coordinator.checkAllLeaseOverlaps();
+    await f.omar.coordinator.release();
+    expect(await f.nia.coordinator.checkAllLeaseOverlaps()).toEqual([]);
+    const latest = await f.server.db.query<{ result: string }>(
+      `select r.result from public.sync_reports r join public.claims c on c.id = r.claim_id where c.user_id = $1 order by r.created_at desc limit 1`,
+      [f.nia.userId],
+    );
+    expect(latest.rows[0]!.result).toBe("clean");
+    expect(omar.claim.number).toBe(2);
+  });
+
   it("widens the lease with declared files and warns about the new overlap", async () => {
     await claimOk(f.nia, 1);
     const omar = await claimOk(f.omar, 3);
@@ -84,6 +98,13 @@ describe("claim", () => {
     const declared = await f.omar.coordinator.declareFiles(["src/Round/Timer.lua"]);
     expect([...declared.globs].sort()).toEqual(["src/Round/Timer.lua", "src/UI/**"]);
     expect(declared.overlaps[0]).toContain("Overlap with nia");
+  });
+
+  it("releases the claim when its worktree can't be created", async () => {
+    git(f.nia.dir, "checkout", "--quiet", "-b", "orx/1-round-timer");
+    await expect(f.nia.coordinator.claim(1)).rejects.toThrow(/Could not create the worktree for #1, so the claim was released/);
+    expect(await f.nia.api.activeWork(f.config.projectId)).toEqual([]);
+    expect(readState(f.nia.repo).claims).toEqual({});
   });
 
   it("refuses viewers", async () => {
@@ -168,6 +189,19 @@ describe("sync", () => {
     expect(git(claim.worktreePath, "status", "--porcelain")).toBe("");
     expect(existsSync(join(f.nia.repo.commonDir, "worktrees"))).toBe(true);
     expect(git(claim.worktreePath, "rev-parse", "--abbrev-ref", "HEAD")).toBe(claim.branch);
+  });
+
+  it("never passes a teammate's unsafe branch name to git", async () => {
+    const { isSafeBranchName } = await import("../src/sync");
+    expect(isSafeBranchName("orx/42-bomb-timer")).toBe(true);
+    for (const bad of ["--upload-pack=x", "main", "orx/../main", "orx/x.lock", "orx/a//b", "orx/"]) expect(isSafeBranchName(bad)).toBe(false);
+    await claimOk(f.nia, 1);
+    const omar = await claimOk(f.omar, 2);
+    await f.server.db.query(`update public.claims set branch = '--output=/tmp/pwned' where user_id = $1`, [f.nia.userId]);
+    commitFile(omar.claim.worktreePath, "src/Round/Timer.lua", timerWith(2, "x"));
+    const report = await f.omar.coordinator.sync();
+    expect(report.overlaps).toEqual([]);
+    expect(report.conflicts).toEqual([]);
   });
 
   it("flags changes outside the lease", async () => {

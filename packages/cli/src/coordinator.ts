@@ -15,6 +15,7 @@ import {
   type Warning,
 } from "./config";
 import { OrxError } from "./errors";
+import { gitVersionSupportsMergeTree } from "./git";
 import { leaseOverlapsFor, leaseOverlapWarning, reportDetails, summarizeFullSync, syncClaim, type FullSyncReport, type SyncOptions } from "./sync";
 
 export type ClaimOutcome =
@@ -36,6 +37,8 @@ function describeRefusal(result: Exclude<ClaimResult, { status: "claimed" | "alr
 
 /** Every coordination operation, independent of whether a person (CLI) or an agent (MCP) asked for it. */
 export class Coordinator {
+  private gitChecked: boolean | undefined;
+
   constructor(
     readonly repo: Repo,
     readonly config: ProjectConfig,
@@ -67,11 +70,12 @@ export class Coordinator {
   }
 
   async context(): Promise<ProjectContext & { my_claims: LocalClaim[]; warnings: Warning[] }> {
+    const fetchedAt = Date.now();
     const context = await this.api.projectContext(this.projectId);
     if (!context) throw new OrxError("This project was not found, or you are not a member of it.");
     const unacknowledged = context.contract_changes.filter((change) => !change.acknowledged).map((change) => change.id);
     await this.api.acknowledgeContractChanges(unacknowledged);
-    await this.reconcileClaims(context.active_work);
+    await this.reconcileClaims(context.active_work, fetchedAt);
     return { ...context, my_claims: this.localClaims(), warnings: takeWarnings(this.repo) };
   }
 
@@ -99,7 +103,13 @@ export class Coordinator {
     const claimId = result.claim_id;
     const claimBranch = result.branch;
     const reused = result.status === "already_yours";
-    await this.ensureWorktree(claimBranch, worktreePathFor(this.repo, claimBranch));
+    try {
+      await this.ensureWorktree(claimBranch, worktreePathFor(this.repo, claimBranch));
+    } catch (error) {
+      // Don't leave a claim on the board that has no worktree behind it.
+      if (!reused) await this.api.releaseClaim(claimId).catch(() => undefined);
+      throw new OrxError(`Could not create the worktree for #${task.number}, so the claim was released: ${(error as Error).message}`);
+    }
 
     const work = await this.api.activeWork(this.projectId);
     const mine = work.find((entry) => entry.claim_id === claimId);
@@ -165,6 +175,11 @@ export class Coordinator {
         });
       }
     }
+    const stored = readState(this.repo).claims[claim.claimId];
+    if (keyed.length === 0 && known.size > 0 && (stored?.lastFileResult ?? "clean") === "clean") {
+      // The other claim moved on: clear the amber pill on the dashboard.
+      await this.api.recordSyncReport({ projectId: this.projectId, claimId: claim.claimId, baseSha: "lease", result: "clean", details: { files: [] } });
+    }
     if (fresh.length > 0) {
       await this.api.recordSyncReport({
         projectId: this.projectId,
@@ -184,22 +199,24 @@ export class Coordinator {
   /** Runs the lease check for every local claim; the MCP watcher calls this on each realtime change. Returns new warnings. */
   async checkAllLeaseOverlaps(): Promise<string[]> {
     if (this.localClaims().length === 0) return [];
+    const fetchedAt = Date.now();
     const work = await this.api.activeWork(this.projectId);
-    await this.reconcileClaims(work);
+    await this.reconcileClaims(work, fetchedAt);
     const fresh: string[] = [];
     for (const claim of this.localClaims()) fresh.push(...(await this.checkLeaseOverlaps(claim, work)).fresh);
     return fresh;
   }
 
   /** Drops local claims the server no longer considers active (released elsewhere, merged, or gone stale). */
-  private async reconcileClaims(work: readonly ActiveWork[]): Promise<void> {
+  private async reconcileClaims(work: readonly ActiveWork[], fetchedAt: number): Promise<void> {
     const me = await this.api.currentUserId();
     const activeIds = new Set(work.filter((entry) => entry.user_id === me).map((entry) => entry.claim_id));
     const fresh = new Map(work.map((entry) => [entry.claim_id, entry]));
     updateState(this.repo, (state) => {
       for (const [claimId, claim] of Object.entries(state.claims)) {
         if (claim.projectId !== this.projectId) continue;
-        if (!activeIds.has(claimId)) delete state.claims[claimId];
+        // A claim saved after this snapshot was taken may simply be missing from it.
+        if (!activeIds.has(claimId) && Date.parse(claim.claimedAt) < fetchedAt) delete state.claims[claimId];
         else claim.globs = fresh.get(claimId)?.globs ?? claim.globs;
       }
     });
@@ -207,12 +224,20 @@ export class Coordinator {
 
   async sync(taskNumber?: number, options: SyncOptions = { rebase: true, push: true }): Promise<FullSyncReport & { claim: LocalClaim; summary: string }> {
     const claim = this.resolveClaim(taskNumber);
+    if (!(this.gitChecked ??= await gitVersionSupportsMergeTree(this.repo.git))) {
+      throw new OrxError("orx needs git 2.38 or newer for dry-run merges. Update git and try again.");
+    }
     const work = await this.api.activeWork(this.projectId);
     const report = await syncClaim(claim, this.config, work, options);
     await this.api.recordSyncReport({ projectId: this.projectId, claimId: claim.claimId, baseSha: report.baseSha, result: report.result, details: reportDetails(report) });
     await this.api.heartbeat([claim.claimId]);
     updateState(this.repo, (state) => {
       state.lastSyncAt = new Date().toISOString();
+      const stored = state.claims[claim.claimId];
+      if (stored) {
+        stored.lastFileResult = report.conflicts.length > 0 ? "conflict" : report.overlaps.length > 0 ? "overlap" : "clean";
+        stored.knownOverlaps = report.leaseOverlaps.map((overlap) => `${overlap.claimId}:${[...overlap.globs].sort().join(",")}`);
+      }
     });
     for (const conflict of report.conflicts) {
       addWarning(this.repo, claim.claimId, `Conflict with ${conflict.against} in ${conflict.files.join(", ")}. Resolve it on ${claim.branch}.`);

@@ -89,7 +89,8 @@ export function writeGitignore(root: string): InitChange {
   const path = join(root, ".gitignore");
   const previous = readOrNull(path);
   const entry = `/${WORKTREES_DIR}/`;
-  if (previous?.split("\n").some((line) => line.trim() === entry)) return { path: ".gitignore", action: "unchanged" };
+  const covered = new Set([entry, `${WORKTREES_DIR}/`, WORKTREES_DIR, `/${WORKTREES_DIR}`, ".orx/", "/.orx/", ".orx", "/.orx"]);
+  if (previous?.split("\n").some((line) => covered.has(line.trim()))) return { path: ".gitignore", action: "unchanged" };
   const next = `${(previous ?? "").replace(/\s*$/, "")}${previous && previous.trim() !== "" ? "\n\n" : ""}# Orchestratr task worktrees\n${entry}\n`;
   return { path: ".gitignore", action: writeIfChanged(path, next, previous) };
 }

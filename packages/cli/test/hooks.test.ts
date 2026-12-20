@@ -23,6 +23,15 @@ describe("git pre-commit hook", () => {
     expect(advice.messages[0]).toContain("commits go on task branches, not main");
   });
 
+  it("lets the orx init setup files onto main", async () => {
+    await setUpRepo(f.nia.repo, "Blockstrike");
+    git(f.nia.dir, "add", "CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude/settings.json", ".codex/config.toml");
+    expect((await preCommitHook(f.nia.repo)).block).toBe(false);
+    writeFile(f.nia.dir, "src/UI/Shop.lua", "return { sneaky = true }\n");
+    git(f.nia.dir, "add", "src/UI/Shop.lua");
+    expect((await preCommitHook(f.nia.repo)).block).toBe(true);
+  });
+
   it("allows a one-off exception", async () => {
     process.env.ORX_ALLOW_MAIN_COMMIT = "1";
     try {

@@ -46,6 +46,15 @@ describe("claim_task", () => {
     expect(event.rows[0]).toEqual({ type: "claim_started", agent: "claude-code" });
   });
 
+  it("refuses branch names that are not plain orx/ names", async () => {
+    for (const branch of ["main", "--upload-pack=evil", "orx/../main", "orx/a.lock", "orx/UPPER"]) {
+      const message = await rejects(
+        asUser(db, NOOR, () => db.query(`select public.claim_task($1, 'claude-code', $2, null, '{}')`, [TASK_46, branch])),
+      );
+      expect(message).toBe("Branch names must look like orx/42-short-title");
+    }
+  });
+
   it("uses explicit globs when given", async () => {
     const result = await claim(NOOR, TASK_46, ["src/StarterPlayer/Spectate/**"]);
     expect(result.globs).toEqual(["src/StarterPlayer/Spectate/**"]);

@@ -9,7 +9,7 @@ await build({
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node20",
+  target: "node22",
   banner: { js: "#!/usr/bin/env node\nimport { createRequire as __orxRequire } from 'node:module';\nconst require = __orxRequire(import.meta.url);" },
   define: { __ORX_VERSION__: JSON.stringify(version) },
   legalComments: "none",

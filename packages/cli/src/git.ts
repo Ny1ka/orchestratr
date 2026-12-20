@@ -14,6 +14,16 @@ export class GitError extends Error {
   }
 }
 
+/**
+ * Git exports GIT_DIR, GIT_INDEX_FILE and friends to hooks. orx always runs git with an explicit working
+ * directory, so drop them; otherwise a hook's git commands could act on the wrong worktree.
+ */
+function gitEnvironment(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"]) delete env[name];
+  return env;
+}
+
 export interface GitResult {
   stdout: string;
   stderr: string;
@@ -33,7 +43,7 @@ export class Git {
       const { stdout, stderr } = await execFileAsync("git", args, {
         cwd: this.cwd,
         maxBuffer: 32 * 1024 * 1024,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...options.env },
+        env: { ...gitEnvironment(), GIT_TERMINAL_PROMPT: "0", ...options.env },
       });
       return { stdout, stderr, code: 0 };
     } catch (error) {
@@ -118,6 +128,7 @@ export class Git {
   }
 }
 
+/** `git merge-tree --write-tree` arrived in git 2.38. */
 export async function gitVersionSupportsMergeTree(git: Git): Promise<boolean> {
   const version = await git.run(["--version"]);
   const match = /(\d+)\.(\d+)/.exec(version);

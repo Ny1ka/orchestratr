@@ -131,6 +131,7 @@ async function init(args: string[]): Promise<void> {
   out();
   out("Claude Code picks up the orchestratr MCP server from .mcp.json and asks once to allow it.");
   out("Codex: run `codex mcp add orchestratr -- orx mcp` once, or trust this project so it reads .codex/config.toml.");
+  out("Commit the setup files on your default branch so teammates get them (the pre-commit hook allows exactly these).");
 }
 
 async function status(): Promise<void> {
@@ -241,6 +242,7 @@ async function mcp(args: string[]): Promise<void> {
   const { api } = connect(config);
   const running = await runMcpServer({ repo, config, api, version: VERSION, ...(values.agent ? { agent: values.agent } : {}) }, new StdioServerTransport());
   await new Promise<void>((resolve) => {
+    process.stdin.on("end", resolve);
     process.stdin.on("close", resolve);
     process.on("SIGINT", resolve);
     process.on("SIGTERM", resolve);

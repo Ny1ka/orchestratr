@@ -67,6 +67,10 @@ begin
   if caller is null then
     raise exception 'Sign in to claim a task' using errcode = '42501';
   end if;
+  -- Branch names end up in other people's git commands, so keep them to plain orx/ names.
+  if claim_branch !~ '^orx/[a-z0-9][a-z0-9._/-]{0,120}$' or claim_branch ~ '\.\.|//|\.lock$|/$' then
+    raise exception 'Branch names must look like orx/42-short-title' using errcode = '22023';
+  end if;
 
   select * into task from public.tasks t where t.id = target_task_id;
   if not found then
