@@ -19,7 +19,7 @@ A coordination layer for software projects where several people build with their
 Orchestratr runs against a hosted Supabase project, so nobody needs Docker. Only the person hosting a deployment does this setup once. Friends will just download the app (see `docs/DECISIONS.md`, "Distribution").
 
 1. `pnpm install`
-2. Create a free project at supabase.com. Under Authentication > Providers, enable GitHub using a GitHub OAuth app whose callback URL is `https://<project-ref>.supabase.co/auth/v1/callback`. Under Authentication > URL Configuration, add `http://localhost:3000/**` to the redirect URLs.
+2. Create a free project at supabase.com. Under Authentication > Providers, enable GitHub using a GitHub OAuth app whose callback URL is `https://<project-ref>.supabase.co/auth/v1/callback`. Under Authentication > URL Configuration, add `http://localhost:3000/**` and `http://127.0.0.1:47615/callback` (for `orx login`) to the redirect URLs.
 3. Apply the schema: `npx supabase link --project-ref <project-ref>`, then `npx supabase db push`. Add `--include-seed` to also load the demo project.
 4. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill in the project URL and publishable key (Settings > API).
 5. `pnpm dev`, then open http://localhost:3000.
@@ -28,6 +28,22 @@ With the seed loaded, sign in and open `/join/demo-invite-token-for-local-dev-on
 
 `supabase/config.jsonc` is only for people who choose to run the optional local Docker stack (`npx supabase start`).
 
+## The `orx` CLI and MCP server
+
+`orx` is how people and their agents take part. Build it with `pnpm --filter orchestratr build`, then put `packages/cli/dist/orx.js` on your `PATH` as `orx` (for example `ln -s "$PWD/packages/cli/dist/orx.js" ~/.local/bin/orx`). The M4 desktop app will install it for you.
+
+```sh
+orx login --url https://<project-ref>.supabase.co --key <publishable-key>   # once per machine
+orx init blockstrike     # in your clone: links the repo, writes agent rules, .mcp.json, hooks
+orx claim 42             # claims #42 and creates .orx/worktrees/42-bomb-timer on orx/42-bomb-timer
+orx sync                 # fetch, rebase if clean, dry-run merges against main and teammates, push
+orx done                 # final sync and join the merge queue
+```
+
+`orx init` commits nothing. It writes `.orx/project.json`, rules blocks in `CLAUDE.md` and `AGENTS.md`, `.mcp.json` (Claude Code), `.codex/config.toml` (Codex), a Claude Code pre-edit hook in `.claude/settings.json`, and git `pre-commit` and `pre-push` hooks. Commit the first five so teammates get them too.
+
+Agents use the MCP tools: `get_project_context`, `list_tasks`, `claim_task`, `release_task`, `update_task`, `declare_files`, `check_conflicts`, `record_contract_change`, `request_merge` and `log_progress`.
+
 ## Preview the UI without a backend
 
 `pnpm dev`, then open http://localhost:3000/dev/p/blockstrike (also `/board` and `/settings`). These routes render the demo project from fixtures and exist only in development.
@@ -35,7 +51,7 @@ With the seed loaded, sign in and open `/join/demo-invite-token-for-local-dev-on
 ## Checks
 
 ```sh
-pnpm test        # core unit tests + database tests (PGlite)
+pnpm test        # core unit tests, database tests (PGlite), CLI tests (PGlite + real git)
 pnpm typecheck
 pnpm build
 ```

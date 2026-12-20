@@ -1,0 +1,114 @@
+import type { AgentKind, MemberRole, SyncResult, TaskStatus } from "@orchestratr/core";
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  slug: string;
+  repo: string | null;
+  defaultBranch: string;
+}
+
+export interface ActiveWork {
+  claim_id: string;
+  task_id: string;
+  number: number;
+  title: string;
+  user_id: string;
+  user_name: string;
+  agent: AgentKind;
+  branch: string;
+  started_at: string;
+  last_heartbeat: string;
+  progress_note: string | null;
+  globs: string[];
+}
+
+export interface TaskListing {
+  task_id: string;
+  number: number;
+  title: string;
+  status: TaskStatus;
+  description: string;
+  phase: string | null;
+  assignee: string | null;
+  areas: string[];
+  claimed_by: string | null;
+}
+
+export interface ContractChangeListing {
+  id: string;
+  kind: string;
+  name: string;
+  summary: string;
+  by: string;
+  task: string;
+  at: string;
+  acknowledged: boolean;
+}
+
+export interface ProjectContext {
+  project: { id: string; name: string; slug: string; version: string | null; default_branch: string; template: string; repo: string | null };
+  my_role: MemberRole | null;
+  phases: { name: string; status: string; target_date: string | null }[];
+  areas: { name: string; globs: string[]; exclusive: boolean }[];
+  active_work: ActiveWork[];
+  contract_changes: ContractChangeListing[];
+}
+
+export interface Suggestion {
+  task_id: string;
+  number: number;
+  title: string;
+}
+
+export type ClaimResult =
+  | { status: "claimed"; claim_id: string; lease_id: string; project_id: string; task_id: string; number: number; title: string; branch: string; globs: string[] }
+  | { status: "already_yours"; claim_id: string; branch: string }
+  | { status: "taken"; claimant: string; claimed_at?: string; branch?: string; suggestion: Suggestion | null }
+  | { status: "area_locked"; area: string; claimant: string; suggestion: Suggestion | null }
+  | { status: "unavailable"; reason: string; suggestion: Suggestion | null };
+
+export interface ClaimRequest {
+  taskId: string;
+  agent: AgentKind;
+  branch: string;
+  worktreePath: string | null;
+  globs: string[];
+}
+
+export interface SyncReportRecord {
+  projectId: string;
+  claimId: string;
+  baseSha: string;
+  result: SyncResult;
+  details: Record<string, unknown>;
+}
+
+export interface ContractChangeRecord {
+  projectId: string;
+  claimId: string;
+  kind: string;
+  name: string;
+  summary: string;
+}
+
+/** Everything the CLI and MCP server need from the Orchestratr server. Implemented over Supabase, and over PGlite in tests. */
+export interface CoordinationApi {
+  currentUserId(): Promise<string>;
+  findProjects(slug?: string): Promise<ProjectSummary[]>;
+  projectContext(projectId: string): Promise<ProjectContext>;
+  listTasks(projectId: string, statuses?: TaskStatus[]): Promise<TaskListing[]>;
+  activeWork(projectId: string): Promise<ActiveWork[]>;
+  claimTask(request: ClaimRequest): Promise<ClaimResult>;
+  releaseClaim(claimId: string): Promise<void>;
+  heartbeat(claimIds: string[]): Promise<number>;
+  declareFiles(claimId: string, globs: string[]): Promise<string[]>;
+  recordSyncReport(record: SyncReportRecord): Promise<void>;
+  recordContractChange(record: ContractChangeRecord): Promise<void>;
+  acknowledgeContractChanges(ids: string[]): Promise<void>;
+  logProgress(claimId: string, note: string): Promise<void>;
+  updateTask(taskId: string, changes: { status?: TaskStatus; description?: string }): Promise<void>;
+  requestMerge(claimId: string): Promise<number>;
+  /** Calls onChange whenever claims, leases or sync reports in the project change. Returns an unsubscribe function. */
+  subscribe(projectId: string, onChange: () => void): () => void;
+}
