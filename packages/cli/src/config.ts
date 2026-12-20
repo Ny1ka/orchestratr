@@ -16,6 +16,8 @@ export interface ProjectConfig {
   publishableKey: string;
   defaultBranch: string;
   remote: string;
+  /** The project's template when linked (roblox, blank). Older configs may lack it. */
+  template?: string;
 }
 
 export interface LocalClaim {

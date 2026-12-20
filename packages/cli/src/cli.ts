@@ -17,7 +17,8 @@ const HELP = `orx ${VERSION}: Orchestratr's command line and MCP server
 Setup
   orx login [--url <supabase-url> --key <publishable-key>]   Sign in with GitHub
   orx logout
-  orx init [project-slug]        Link this repo to a project, write agent rules, MCP config and git hooks
+  orx init [project-slug]        Link this repo to a project, write agent rules, MCP config and git hooks,
+                                 plus the template's starter files where none exist (--no-scaffold to skip)
 
 Work
   orx status                     Your claims, who else is working, warnings
@@ -95,7 +96,7 @@ async function logout(): Promise<void> {
 }
 
 async function init(args: string[]): Promise<void> {
-  const { positionals } = parseArgs({ args, allowPositionals: true });
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { "no-scaffold": { type: "boolean" } } });
   const repo = await findRepo();
   let config = readProjectConfig(repo);
   if (!config) {
@@ -122,11 +123,18 @@ async function init(args: string[]): Promise<void> {
       publishableKey: server.publishableKey,
       defaultBranch: project.defaultBranch,
       remote: "origin",
+      template: project.template,
     };
     writeProjectConfig(repo, config);
     out(`Linked to ${project.name}. Commit .orx/project.json so teammates' orx finds it too.`);
   }
-  const changes = await setUpRepo(repo, config.name);
+  const changes = await setUpRepo(repo, {
+    projectName: config.name,
+    slug: config.slug,
+    defaultBranch: config.defaultBranch,
+    template: config.template,
+    scaffold: !values["no-scaffold"],
+  });
   for (const change of changes) out(`  ${change.action.padEnd(9)} ${change.path}${change.note ? ` (${change.note})` : ""}`);
   out();
   out("Claude Code picks up the orchestratr MCP server from .mcp.json and asks once to allow it.");
@@ -227,7 +235,7 @@ async function progress(args: string[]): Promise<void> {
 }
 
 async function done(args: string[]): Promise<void> {
-  const { positionals } = parseArgs({ args, allowPositionals: true });
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { "no-scaffold": { type: "boolean" } } });
   const { coordinator } = await openSession();
   const result = await coordinator.done(parseTaskNumber(positionals[0]));
   out(`#${result.claim.number} is queued for merge (position ${result.position}). The queue opens the pull request and merges once checks pass.`);
@@ -235,7 +243,7 @@ async function done(args: string[]): Promise<void> {
 }
 
 async function release(args: string[]): Promise<void> {
-  const { positionals } = parseArgs({ args, allowPositionals: true });
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { "no-scaffold": { type: "boolean" } } });
   const { coordinator } = await openSession();
   const result = await coordinator.release(parseTaskNumber(positionals[0]));
   out(`Released #${result.claim.number}.${result.removedWorktree ? " Worktree removed." : ` Worktree kept at ${result.claim.worktreePath}.`}`);

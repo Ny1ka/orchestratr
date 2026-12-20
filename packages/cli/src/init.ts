@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { agentRulesBlock, upsertRulesBlock } from "@orchestratr/core";
+import { agentRulesBlock, templateScaffold, upsertRulesBlock, type TemplateScaffold } from "@orchestratr/core";
 import { WORKTREES_DIR, type Repo } from "./config";
 import { gitHookScript, isManagedHook } from "./hooks";
 import { MCP_SERVER_NAME } from "./mcp";
@@ -84,15 +84,36 @@ export function writeCodexConfig(root: string): InitChange {
   return { path: ".codex/config.toml", action: writeIfChanged(path, next, previous) };
 }
 
-/** Task worktrees live under .orx/worktrees, which git must ignore. */
-export function writeGitignore(root: string): InitChange {
+/** Task worktrees live under .orx/worktrees, which git must ignore, plus whatever the template ignores. */
+export function writeGitignore(root: string, templateLines: readonly string[] = []): InitChange {
   const path = join(root, ".gitignore");
   const previous = readOrNull(path);
+  const existing = new Set((previous ?? "").split("\n").map((line) => line.trim()));
   const entry = `/${WORKTREES_DIR}/`;
-  const covered = new Set([entry, `${WORKTREES_DIR}/`, WORKTREES_DIR, `/${WORKTREES_DIR}`, ".orx/", "/.orx/", ".orx", "/.orx"]);
-  if (previous?.split("\n").some((line) => covered.has(line.trim()))) return { path: ".gitignore", action: "unchanged" };
-  const next = `${(previous ?? "").replace(/\s*$/, "")}${previous && previous.trim() !== "" ? "\n\n" : ""}# Orchestratr task worktrees\n${entry}\n`;
+  const covered = [entry, `${WORKTREES_DIR}/`, WORKTREES_DIR, `/${WORKTREES_DIR}`, ".orx/", "/.orx/", ".orx", "/.orx"];
+  const blocks: string[] = [];
+  if (!covered.some((line) => existing.has(line))) blocks.push(`# Orchestratr task worktrees\n${entry}`);
+  const missing = templateLines.filter((line) => line.startsWith("#") || !existing.has(line));
+  if (missing.some((line) => !line.startsWith("#"))) blocks.push(missing.join("\n"));
+  if (blocks.length === 0) return { path: ".gitignore", action: "unchanged" };
+  const base = (previous ?? "").replace(/\s*$/, "");
+  const next = `${base}${base ? "\n\n" : ""}${blocks.join("\n\n")}\n`;
   return { path: ".gitignore", action: writeIfChanged(path, next, previous) };
+}
+
+/**
+ * The template's starter files, written only where nothing exists yet. A repo that already has the template's
+ * first file (default.project.json for Roblox) is treated as set up and left alone.
+ */
+export function writeScaffold(root: string, scaffold: TemplateScaffold): InitChange[] {
+  const [marker] = scaffold.files;
+  if (!marker) return [];
+  if (existsSync(join(root, marker.path))) return [{ path: marker.path, action: "unchanged", note: "already set up; starter files skipped" }];
+  return scaffold.files.map((file) => {
+    const path = join(root, file.path);
+    if (existsSync(path)) return { path: file.path, action: "skipped", note: "exists" };
+    return { path: file.path, action: writeIfChanged(path, file.content, null) };
+  });
 }
 
 /** pre-commit and pre-push hooks, shared by every worktree. An existing hook that orx did not write is left alone. */
@@ -114,13 +135,26 @@ export async function installGitHooks(repo: Repo): Promise<InitChange[]> {
   return changes;
 }
 
-export async function setUpRepo(repo: Repo, projectName: string): Promise<InitChange[]> {
+export interface SetUpOptions {
+  projectName: string;
+  slug: string;
+  defaultBranch: string;
+  template?: string;
+  /** Write the template's starter files (default on). */
+  scaffold?: boolean;
+}
+
+export async function setUpRepo(repo: Repo, options: SetUpOptions): Promise<InitChange[]> {
+  const scaffold = options.template
+    ? templateScaffold(options.template, { projectName: options.projectName, slug: options.slug, defaultBranch: options.defaultBranch })
+    : { files: [], gitignore: [] };
   return [
-    ...writeRulesFiles(repo.root, projectName),
+    ...writeRulesFiles(repo.root, options.projectName),
     writeMcpJson(repo.root),
     writeClaudeSettings(repo.root),
     writeCodexConfig(repo.root),
-    writeGitignore(repo.root),
+    writeGitignore(repo.root, scaffold.gitignore),
+    ...(options.scaffold === false ? [] : writeScaffold(repo.root, scaffold)),
     ...(await installGitHooks(repo)),
   ];
 }

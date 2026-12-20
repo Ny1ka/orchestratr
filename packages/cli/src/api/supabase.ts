@@ -57,11 +57,11 @@ export class SupabaseCoordinationApi implements CoordinationApi {
 
   async findProjects(slug?: string): Promise<ProjectSummary[]> {
     await this.currentUserId();
-    let query = this.client.from("projects").select("id, name, slug, repo_full_name, default_branch").order("name");
+    let query = this.client.from("projects").select("id, name, slug, repo_full_name, default_branch, template").order("name");
     if (slug) query = query.eq("slug", slug);
     const { data, error } = await query;
     if (error) fail("projects", error);
-    return (data ?? []).map((row) => ({ id: row.id, name: row.name, slug: row.slug, repo: row.repo_full_name, defaultBranch: row.default_branch }));
+    return (data ?? []).map((row) => ({ id: row.id, name: row.name, slug: row.slug, repo: row.repo_full_name, defaultBranch: row.default_branch, template: row.template }));
   }
 
   projectContext(projectId: string): Promise<ProjectContext> {

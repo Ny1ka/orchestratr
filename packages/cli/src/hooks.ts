@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
-import { matchesAnyGlob } from "@orchestratr/core";
-import { canonicalPath, claimForPath, findRepo, isInside, readProjectConfig, readState, takeWarnings, WORKTREES_DIR, type Repo } from "./config";
+import { matchesAnyGlob, templateScaffold } from "@orchestratr/core";
+import { canonicalPath, claimForPath, findRepo, isInside, readProjectConfig, readState, takeWarnings, WORKTREES_DIR, type ProjectConfig, type Repo } from "./config";
 
 export interface HookAdvice {
   /** Text for the agent or person. Empty when there is nothing to say. */
@@ -79,6 +79,13 @@ function nearestExisting(path: string): string {
 /** Files `orx init` writes. Committing only these to the default branch is how a team adopts Orchestratr. */
 export const SETUP_FILES = new Set([".orx/project.json", "CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude/settings.json", ".codex/config.toml", ".gitignore"]);
 
+/** The template's starter files. Adding them to the default branch is part of adopting Orchestratr; editing them is not. */
+function starterFilePaths(config: ProjectConfig): Set<string> {
+  if (!config.template) return new Set();
+  const scaffold = templateScaffold(config.template, { projectName: config.name, slug: config.slug, defaultBranch: config.defaultBranch });
+  return new Set(scaffold.files.map((file) => file.path));
+}
+
 /** git pre-commit: refuse commits on the default branch; warn about staged files outside the lease. */
 export async function preCommitHook(repo: Repo): Promise<HookAdvice> {
   const config = readProjectConfig(repo);
@@ -86,11 +93,19 @@ export async function preCommitHook(repo: Repo): Promise<HookAdvice> {
   const git = repo.git.at(repo.current);
   // `git commit <paths>` stages into a temporary index; read that one, not the default.
   const indexFile = process.env.GIT_INDEX_FILE;
-  const staged = (await git.raw(["diff", "--cached", "--name-only"], indexFile ? { env: { GIT_INDEX_FILE: indexFile } } : {})).stdout
+  const stagedStatus = (await git.raw(["diff", "--cached", "--name-status", "--no-renames"], indexFile ? { env: { GIT_INDEX_FILE: indexFile } } : {})).stdout
     .split("\n")
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((line) => {
+      const [status = "", ...rest] = line.split("\t");
+      return { status, file: rest.join("\t") };
+    });
+  const staged = stagedStatus.map((entry) => entry.file);
   const branch = await git.currentBranch();
-  const setupOnly = staged.length > 0 && staged.every((file) => SETUP_FILES.has(file));
+  const starterFiles = starterFilePaths(config);
+  const setupOnly =
+    stagedStatus.length > 0 &&
+    stagedStatus.every((entry) => SETUP_FILES.has(entry.file) || (entry.status === "A" && starterFiles.has(entry.file)));
   if (branch === config.defaultBranch && !setupOnly && process.env.ORX_ALLOW_MAIN_COMMIT !== "1") {
     return {
       messages: [

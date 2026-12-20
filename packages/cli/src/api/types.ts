@@ -6,6 +6,7 @@ export interface ProjectSummary {
   slug: string;
   repo: string | null;
   defaultBranch: string;
+  template: string;
 }
 
 export interface ActiveWork {

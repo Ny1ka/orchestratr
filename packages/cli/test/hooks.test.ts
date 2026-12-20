@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findRepo } from "../src/config";
 import { adviseEdit, claudePreEditHook, preCommitHook } from "../src/hooks";
 import { setUpRepo } from "../src/init";
+import { readProjectConfig, writeProjectConfig } from "../src/config";
 import { createFixture, git, writeFile, type Fixture } from "./fixture";
+
+const BLOCKSTRIKE_SETUP = { projectName: "Blockstrike", slug: "blockstrike", defaultBranch: "main" };
+const ROBLOX_SETUP = { ...BLOCKSTRIKE_SETUP, template: "roblox" };
 
 let f: Fixture;
 
@@ -24,11 +28,22 @@ describe("git pre-commit hook", () => {
   });
 
   it("lets the orx init setup files onto main", async () => {
-    await setUpRepo(f.nia.repo, "Blockstrike");
+    await setUpRepo(f.nia.repo, BLOCKSTRIKE_SETUP);
     git(f.nia.dir, "add", "CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude/settings.json", ".codex/config.toml");
     expect((await preCommitHook(f.nia.repo)).block).toBe(false);
     writeFile(f.nia.dir, "src/UI/Shop.lua", "return { sneaky = true }\n");
     git(f.nia.dir, "add", "src/UI/Shop.lua");
+    expect((await preCommitHook(f.nia.repo)).block).toBe(true);
+  });
+
+  it("lets the template's starter files onto main when they are new, not when they change", async () => {
+    writeProjectConfig(f.nia.repo, { ...readProjectConfig(f.nia.repo)!, template: "roblox" });
+    await setUpRepo(f.nia.repo, ROBLOX_SETUP);
+    git(f.nia.dir, "add", "-A");
+    expect((await preCommitHook(f.nia.repo)).block).toBe(false);
+    git(f.nia.dir, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "Adopt Orchestratr");
+    writeFile(f.nia.dir, "src/ServerScriptService/Main.server.luau", "print('edited on main')\n");
+    git(f.nia.dir, "add", "-A");
     expect((await preCommitHook(f.nia.repo)).block).toBe(true);
   });
 
@@ -100,7 +115,7 @@ describe("orx init", () => {
     writeFileSync(join(root, "CLAUDE.md"), "# House rules\n\nUse tabs.\n");
     writeFileSync(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { other: { command: "other-server" } } }));
 
-    const first = await setUpRepo(f.nia.repo, "Blockstrike");
+    const first = await setUpRepo(f.nia.repo, BLOCKSTRIKE_SETUP);
     expect(Object.fromEntries(first.map((change) => [change.path, change.action]))).toEqual({
       "CLAUDE.md": "updated",
       "AGENTS.md": "created",
@@ -124,7 +139,7 @@ describe("orx init", () => {
     const hook = join(f.nia.repo.commonDir, "hooks", "pre-commit");
     expect(readFileSync(hook, "utf8")).toContain("orx hook pre-commit");
 
-    const second = await setUpRepo(f.nia.repo, "Blockstrike");
+    const second = await setUpRepo(f.nia.repo, BLOCKSTRIKE_SETUP);
     expect(second.every((change) => change.action === "unchanged")).toBe(true);
   });
 
@@ -132,14 +147,52 @@ describe("orx init", () => {
     const hook = join(f.nia.repo.commonDir, "hooks", "pre-push");
     writeFileSync(hook, "#!/bin/sh\necho mine\n");
     chmodSync(hook, 0o755);
-    const changes = await setUpRepo(f.nia.repo, "Blockstrike");
+    const changes = await setUpRepo(f.nia.repo, BLOCKSTRIKE_SETUP);
     expect(changes.find((change) => change.path === "git hook pre-push")).toMatchObject({ action: "skipped" });
     expect(readFileSync(hook, "utf8")).toBe("#!/bin/sh\necho mine\n");
   });
 
+  it("writes the Roblox starter files once and never overwrites", async () => {
+    writeFileSync(join(f.nia.dir, "selene.toml"), "std = \"lua51\"\n");
+    const changes = await setUpRepo(f.nia.repo, ROBLOX_SETUP);
+    const byPath = Object.fromEntries(changes.map((change) => [change.path, change.action]));
+    expect(byPath).toMatchObject({
+      "default.project.json": "created",
+      "rokit.toml": "created",
+      "wally.toml": "created",
+      "selene.toml": "skipped",
+      "stylua.toml": "created",
+      ".github/workflows/checks.yml": "created",
+      "src/ReplicatedStorage/Shared/Remotes.luau": "created",
+      "src/ServerScriptService/Main.server.luau": "created",
+      "ROBLOX.md": "created",
+    });
+    expect(readFileSync(join(f.nia.dir, "selene.toml"), "utf8")).toBe('std = "lua51"\n');
+    const project = JSON.parse(readFileSync(join(f.nia.dir, "default.project.json"), "utf8")) as { name: string; tree: Record<string, unknown> };
+    expect(project.name).toBe("Blockstrike");
+    expect(project.tree).toMatchObject({ ServerScriptService: { $path: "src/ServerScriptService" } });
+    expect(readFileSync(join(f.nia.dir, "rokit.toml"), "utf8")).toContain('rojo = "rojo-rbx/rojo@7.8.1"');
+    expect(readFileSync(join(f.nia.dir, ".github/workflows/checks.yml"), "utf8")).toContain("run: stylua --check src");
+    const gitignore = readFileSync(join(f.nia.dir, ".gitignore"), "utf8");
+    expect(gitignore).toContain("\nPackages/\n");
+    expect(gitignore).toContain("*.rbxl\n");
+
+    writeFileSync(join(f.nia.dir, "ROBLOX.md"), "my notes\n");
+    const again = await setUpRepo(f.nia.repo, ROBLOX_SETUP);
+    expect(again.find((change) => change.path === "default.project.json")).toMatchObject({ action: "unchanged" });
+    expect(again.find((change) => change.path === ".gitignore")).toMatchObject({ action: "unchanged" });
+    expect(readFileSync(join(f.nia.dir, "ROBLOX.md"), "utf8")).toBe("my notes\n");
+  });
+
+  it("skips starter files when asked", async () => {
+    const changes = await setUpRepo(f.nia.repo, { ...ROBLOX_SETUP, scaffold: false });
+    expect(changes.some((change) => change.path === "default.project.json")).toBe(false);
+    expect(existsSync(join(f.nia.dir, "default.project.json"))).toBe(false);
+  });
+
   it("adds the worktree folder to a .gitignore that lacks it", async () => {
     writeFileSync(join(f.nia.dir, ".gitignore"), "node_modules\n");
-    await setUpRepo(f.nia.repo, "Blockstrike");
+    await setUpRepo(f.nia.repo, BLOCKSTRIKE_SETUP);
     expect(readFileSync(join(f.nia.dir, ".gitignore"), "utf8")).toBe("node_modules\n\n# Orchestratr task worktrees\n/.orx/worktrees/\n");
     expect(existsSync(join(f.nia.dir, "AGENTS.md"))).toBe(true);
   });

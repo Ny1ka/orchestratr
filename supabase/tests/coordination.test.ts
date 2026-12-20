@@ -82,6 +82,39 @@ describe("claim_task", () => {
     expect(await claim(NOOR, second!.id)).toMatchObject({ status: "area_locked", area: "Assets", claimant: "Aidan Kim" });
   });
 
+  it("locks overlapping asset areas: the whole Assets area and one asset inside it", async () => {
+    const assets = "cccccccc-0000-4000-8000-000000000005";
+    const areas = await db.query<{ id: string; name: string }>(
+      `insert into public.areas (project_id, name, globs, exclusive) values
+         ($1, 'Assets/Map', '{assets/Map.rbxm,assets/Map.rbxmx,assets/Map/**}', true),
+         ($1, 'Assets/Lobby', '{assets/Lobby.rbxm,assets/Lobby.rbxmx,assets/Lobby/**}', true)
+       returning id, name`,
+      [PROJECT],
+    );
+    const map = areas.rows.find((area) => area.name === "Assets/Map")!.id;
+    const lobby = areas.rows.find((area) => area.name === "Assets/Lobby")!.id;
+    const [whole, mapTask, lobbyTask] = await db
+      .query<{ id: string }>(`select id from public.tasks where number in (14, 15, 16) order by number`)
+      .then((r) => r.rows);
+    await db.query(`update public.tasks set area_ids = $1::uuid[] where id = $2`, [[assets], whole!.id]);
+    await db.query(`update public.tasks set area_ids = $1::uuid[] where id = $2`, [[map], mapTask!.id]);
+    await db.query(`update public.tasks set area_ids = $1::uuid[] where id = $2`, [[lobby], lobbyTask!.id]);
+
+    expect(await claim(AIDAN, mapTask!.id)).toMatchObject({ status: "claimed" });
+    expect(await claim(NOOR, lobbyTask!.id)).toMatchObject({ status: "claimed" });
+    expect(await claim(OWNER, whole!.id)).toMatchObject({ status: "area_locked", claimant: expect.any(String) });
+  });
+
+  it("decides glob overlap like the CLI does", async () => {
+    const overlap = async (a: string[], b: string[]) =>
+      (await db.query<{ v: boolean }>(`select public.globs_may_overlap($1::text[], $2::text[]) as v`, [a, b])).rows[0]!.v;
+    expect(await overlap(["assets/**"], ["assets/Map.rbxm"])).toBe(true);
+    expect(await overlap(["assets/Map.rbxm"], ["assets/Lobby.rbxm"])).toBe(false);
+    expect(await overlap(["assets/Map/**"], ["assets/Map.rbxm"])).toBe(false);
+    expect(await overlap(["assets/Map.rbxm"], ["assets/Map.rbxm"])).toBe(true);
+    expect(await overlap(["src/Round/**"], ["src/**"])).toBe(true);
+  });
+
   it("refuses viewers and strangers", async () => {
     const viewer = "44444444-4444-4444-8444-444444444444";
     await db.query(`insert into auth.users (id, aud, role, email) values ($1, 'authenticated', 'authenticated', 'v@example.com')`, [viewer]);
