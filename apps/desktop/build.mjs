@@ -93,8 +93,18 @@ function stageDashboard() {
         const source = join(modules, pkg);
         if (lstatSync(source).isSymbolicLink()) continue;
         if (pkg === "sharp" || pkg.startsWith("@img/")) continue;
-        if (placed.has(pkg)) throw new Error(`desktop: two versions of ${pkg} in the dashboard (${placed.get(pkg)} and ${entry}); this flat copy can't hold both.`);
-        placed.set(pkg, entry);
+        const version = versionOf(entry, pkg);
+        const earlier = placed.get(pkg);
+        if (earlier) {
+          // One copy per package fits here. Within a major version semver promises compatibility, so the newest serves
+          // everyone; different majors can't share.
+          if (major(earlier) !== major(version)) {
+            throw new Error(`desktop: ${pkg} ${earlier} and ${version} are both in the dashboard; this flat copy can't hold both.`);
+          }
+          if (compareVersions(version, earlier) <= 0) continue;
+          rmSync(join(out, "node_modules", pkg), { recursive: true, force: true });
+        }
+        placed.set(pkg, version);
         cpSync(source, join(out, "node_modules", pkg), { recursive: true });
       }
     }
@@ -113,4 +123,20 @@ function stageDashboard() {
   walk(out);
   if (links.length > 0) throw new Error(`desktop: the dashboard copy still has links: ${links.slice(0, 5).join(", ")}`);
   console.log(`desktop: dashboard staged with ${placed.size} packages.`);
+}
+
+/** The version in a pnpm store folder name: semver@7.8.6, @scope+name@1.2.3_peer, name@1.0.0(peer@2). */
+function versionOf(entry, pkg) {
+  return entry.slice(pkg.replace("/", "+").length + 1).split(/[_(]/)[0];
+}
+
+function major(version) {
+  return Number.parseInt(version, 10);
+}
+
+function compareVersions(a, b) {
+  const left = a.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
+  const right = b.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
+  for (let index = 0; index < 3; index += 1) if (left[index] !== right[index]) return left[index] - right[index];
+  return 0;
 }
