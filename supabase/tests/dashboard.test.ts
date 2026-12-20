@@ -126,3 +126,36 @@ describe("phase functions", () => {
     ).toMatch(/Only owners/);
   });
 });
+
+describe("task references", () => {
+  const STRANGER = "99999999-9999-4999-8999-999999999999";
+  const SHARED_AREA = "cccccccc-0000-4000-8000-000000000003";
+
+  it("rejects assignees outside the project", async () => {
+    await db.query(`insert into auth.users (id, aud, role, email) values ($1, 'authenticated', 'authenticated', 'x@example.com')`, [STRANGER]);
+    expect(
+      await rejects(asUser(db, BUILDER, () => db.query(`update public.tasks set assignee_id = $1 where id = $2`, [STRANGER, TASK_46]))),
+    ).toMatch(/not a member/);
+    const ok = await asUser(db, BUILDER, () => db.query(`update public.tasks set assignee_id = $1 where id = $2 returning id`, [OWNER, TASK_46]));
+    expect(ok.rows).toHaveLength(1);
+  });
+
+  it("rejects file areas from another project and removes duplicates", async () => {
+    const other = await db.query<{ id: string }>(`insert into public.projects (name, slug) values ('Other', 'other') returning id`);
+    const foreignArea = await db.query<{ id: string }>(`insert into public.areas (project_id, name) values ($1, 'Theirs') returning id`, [other.rows[0]!.id]);
+    expect(
+      await rejects(
+        asUser(db, BUILDER, () => db.query(`update public.tasks set area_ids = $1::uuid[] where id = $2`, [[foreignArea.rows[0]!.id], TASK_46])),
+      ),
+    ).toMatch(/does not belong/);
+    await asUser(db, BUILDER, () => db.query(`update public.tasks set area_ids = $1::uuid[] where id = $2`, [[SHARED_AREA, SHARED_AREA], TASK_46]));
+    const task = await db.query<{ area_ids: string[] }>(`select area_ids from public.tasks where id = $1`, [TASK_46]);
+    expect(task.rows[0]!.area_ids).toEqual([SHARED_AREA]);
+  });
+
+  it("forgets deleted areas on tasks", async () => {
+    await asUser(db, OWNER, () => db.query(`delete from public.areas where id = $1`, [SHARED_AREA]));
+    const remaining = await db.query<{ count: number }>(`select count(*)::int as count from public.tasks where $1 = any(area_ids)`, [SHARED_AREA]);
+    expect(remaining.rows[0]!.count).toBe(0);
+  });
+});

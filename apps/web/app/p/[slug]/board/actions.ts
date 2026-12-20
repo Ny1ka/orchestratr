@@ -54,6 +54,7 @@ export async function saveTask(slug: string, projectId: string, taskId: string |
       ? await supabase.from("tasks").insert({ ...row, project_id: projectId }).select("id")
       : null;
 
+  if (result?.error?.code === "23503") return { error: "That assignee or file area isn't part of this project." };
   if (!result || result.error || !result.data?.length) return { error: "The task was not saved. Viewers can't change tasks." };
   revalidatePath(`/p/${slug}`, "layout");
   return { error: null };
