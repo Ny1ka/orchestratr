@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { createAuthUser, createTestDatabase } from "../../../supabase/tests/harness";
 import { findRepo, readProjectConfig, type ProjectConfig, type Repo } from "../src/config";
 import { Coordinator } from "../src/coordinator";
@@ -21,6 +21,12 @@ writeFileSync(
 process.env.GIT_CONFIG_GLOBAL = join(gitHome, "gitconfig");
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.env.ORX_HOME = join(gitHome, "orx-home");
+// The tests call the hooks' code directly. The shell hooks `orx init` installs run whatever `orx` is on PATH, which on
+// a developer's machine is the desktop app's: put a do-nothing stand-in first so they never reach it.
+const binDir = join(gitHome, "bin");
+mkdirSync(binDir);
+writeFileSync(join(binDir, "orx"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+process.env.PATH = `${binDir}${delimiter}${process.env.PATH ?? ""}`;
 
 export function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
