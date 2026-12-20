@@ -148,6 +148,10 @@ A project made from the Roblox template starts with phases (Prototype, Core game
 - `src/ReplicatedStorage/Shared/Remotes.luau`, where every RemoteEvent and RemoteFunction is created. Renaming one there is a contract change that every other agent hears about.
 - `ROBLOX.md`, covering Packages, Studio assets as `.rbxm` files under `assets/`, and why scripts belong in `src/` rather than Team Create. The dashboard shows a one-time notice about Team Create too.
 
+These files have been through the real pinned tools: `rokit install` installs all four, Selene and StyLua pass and fail where they should, Rojo builds and serves the place, and the Packages and assets steps in `ROBLOX.md` work as written.
+
+Other kinds of project use the Blank template. It writes no starter files, and the merge queue waits on whatever checks the repository runs, or merges once none have shown up after 20 seconds.
+
 Studio work that can't merge as text goes in exclusive asset areas. Add `Assets/Map` in Settings, export the model to `assets/Map.rbxm`, and only one person can hold it at a time.
 
 ## The desktop app
@@ -240,3 +244,5 @@ pnpm test        # core, database (PGlite), CLI, worker and desktop tests, inclu
 pnpm typecheck
 pnpm build
 ```
+
+The Roblox starter files also have a test that runs the real Rojo, Selene and StyLua over them. It skips unless all three are on your `PATH`, or in the folder `ORX_ROBLOX_TOOLS_DIR` points at.

@@ -176,6 +176,8 @@ Code lives in \`src/\` as \`.luau\` files that git can diff and merge. Rojo sync
 2. \`rojo plugin install\` adds the Rojo plugin to Studio.
 3. \`rojo serve\`, then open your place in Studio and click Connect in the Rojo plugin.
 
+Studio has one Rojo plugin for every place, and it only connects to a Rojo server that speaks the same protocol: the plugin from Rojo 7.8 won't connect to a Rojo 7.4 server. If another of your games pins an older Rojo, move it to the version in \`rokit.toml\` here, or run \`rojo plugin install\` again whenever you switch between them.
+
 Work in your task's worktree (\`orx claim <number>\`), and run \`rojo serve\` from that folder so Studio shows your branch.
 
 ## Where things go
@@ -202,7 +204,7 @@ Add dependencies to \`wally.toml\`, run \`wally install\`, then map the folder i
 "Packages": { "$path": "Packages" }
 \`\`\`
 
-\`Packages/\` is not committed; each person runs \`wally install\`.
+Commit \`wally.toml\` and \`wally.lock\` so everyone gets the same versions. \`Packages/\` is not committed; each person runs \`wally install\`.
 
 ## Studio-only work
 
