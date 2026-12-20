@@ -1,7 +1,7 @@
 {
   "name": "@orchestratr/desktop",
   "productName": "Orchestratr",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Orchestratr for your desktop: the dashboard in its own window, and the orx command for your agents.",
