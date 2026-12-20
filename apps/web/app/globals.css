@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "@orchestratr/ui/tokens.css";
+@import "@orchestratr/ui/components.css";
+
+@source "../../../packages/ui/src";
+
+/* Tailwind is mapped onto design-system tokens only. Defaults are cleared so raw values cannot creep in. */
+@theme inline reference {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-signal: var(--signal);
+  --color-on-signal: var(--on-signal);
+  --color-signal-text: var(--signal-text);
+  --color-signal-soft: var(--signal-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  --spacing: initial;
+  --spacing-*: initial;
+  --spacing-0: 0px;
+  --spacing-px: 1px;
+  --spacing-1: var(--space-1);
+  --spacing-2: var(--space-2);
+  --spacing-3: var(--space-3);
+  --spacing-4: var(--space-4);
+  --spacing-5: var(--space-5);
+  --spacing-6: var(--space-6);
+  --spacing-7: var(--space-7);
+  --spacing-8: var(--space-8);
+  --spacing-rail: var(--size-rail);
+  --spacing-content: var(--size-content);
+  --spacing-control: var(--size-control);
+  --spacing-avatar: var(--size-avatar);
+
+  --container-*: initial;
+  --container-content: var(--size-content);
+  --container-form: 440px;
+
+  --radius-*: initial;
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-pill: var(--radius-pill);
+
+  --shadow-*: initial;
+  --shadow-overlay: var(--shadow-overlay);
+
+  --text-*: initial;
+  --font-*: initial;
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+:root {
+  --font-sans: var(--font-geist-sans), "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  color-scheme: dark;
+}
+[data-theme="light"] { color-scheme: light; }
+
+.label { text-transform: uppercase; color: var(--text-muted); }
+.input {
+  height: var(--size-control);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: 400 14px/20px var(--font-sans);
+  width: 100%;
+}
+.input::placeholder { color: var(--text-faint); }
+.input--mono { font-family: var(--font-mono); font-size: 13px; }
+.field-hint { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.field-error { font-size: 12px; line-height: 16px; color: var(--danger); }
+.rail-link { display: flex; align-items: center; gap: var(--space-2); padding: calc(var(--space-1) + 2px) var(--space-2); border-radius: var(--radius-sm); color: var(--text-muted); text-decoration: none; }
+.rail-link:hover { color: var(--text); background: var(--surface-raised); }
+.rail-link[aria-current="page"] { color: var(--text); background: var(--surface-raised); font-weight: 500; }
+.rail-link[aria-disabled="true"] { color: var(--text-faint); cursor: default; background: none; }
+a { color: inherit; }
+.project-switcher { position: relative; }
+.project-switcher > summary { list-style: none; cursor: pointer; }
+.project-switcher > summary::-webkit-details-marker { display: none; }
+.project-switcher__menu { position: absolute; z-index: 10; top: calc(100% + var(--space-1)); left: 0; right: 0; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1); background: var(--surface-raised); box-shadow: var(--shadow-overlay); border-radius: var(--radius-md); }
