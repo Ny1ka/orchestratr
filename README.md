@@ -1,6 +1,24 @@
-# Orchestratr
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/web/public/brand/orchestratr-lockup-on-dark.svg">
+    <img src="apps/web/public/brand/orchestratr-lockup-on-light.svg" alt="Orchestratr" width="300">
+  </picture>
+</p>
 
-A coordination layer for software projects where several people build at once, each with their own AI coding agent (Claude Code, Codex, Cursor or anything else that speaks MCP). It does two things:
+<p align="center">
+  <b>Everyone builds at once. Main stays clean.</b><br>
+  A shared dashboard and merge queue for teams where each person works with their own AI coding agent.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Ny1ka/orchestratr/releases/latest/download/Orchestratr-mac.dmg"><img src="docs/readme/download-mac.svg" alt="Download Orchestratr for Mac" height="48"></a>
+  &nbsp;
+  <a href="https://github.com/Ny1ka/orchestratr/releases/latest/download/Orchestratr-windows-setup.exe"><img src="docs/readme/download-windows.svg" alt="Download Orchestratr for Windows" height="48"></a>
+  <br>
+  <sub>Free · Apple silicon and Intel Macs · 64-bit Windows · Linux on the <a href="https://github.com/Ny1ka/orchestratr/releases/latest">releases page</a> · not code-signed yet, see <a href="#the-desktop-app">first launch</a></sub>
+</p>
+
+Orchestratr is a coordination layer for software projects where several people build at once, each with their own AI coding agent (Claude Code, Codex, Cursor or anything else that speaks MCP). It does two things:
 
 1. **It shows the project.** What version it is, how far along, who is working on what, and whether anything is at risk.
 2. **It keeps parallel work from colliding.** Task claims, file-area leases, one branch and worktree per task, continuous dry-run merges, and a merge queue.
@@ -161,7 +179,7 @@ Studio work that can't merge as text goes in exclusive asset areas. Add `Assets/
 To publish it for your friends:
 
 1. In the GitHub repository's Settings > Secrets and variables > Actions > Variables, set `ORX_DASHBOARD_URL` (your deployed dashboard), `ORX_SUPABASE_URL` and `ORX_SUPABASE_PUBLISHABLE_KEY`. These are public values.
-2. Push a tag such as `desktop-v0.1.0`. The **Desktop app** workflow builds the macOS (`.dmg`, `.zip`), Windows (`.exe`) and Linux (`.AppImage`) downloads and publishes them as a GitHub release.
+2. Push a tag such as `desktop-v0.1.0`. The **Desktop app** workflow builds the downloads and publishes them as a GitHub release: `Orchestratr-mac.dmg` (one universal build for Apple silicon and Intel), `Orchestratr-mac.zip`, `Orchestratr-windows-setup.exe` and `Orchestratr-linux.AppImage`. The names never change, so the buttons at the top of this README always fetch the newest release.
 3. Set `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` on the dashboard to `https://github.com/<owner>/<repo>/releases/latest`, so the setup guide links to it.
 
 The builds aren't code-signed yet, so macOS asks people to right-click > Open the first time, and Windows SmartScreen asks them to choose "Run anyway". To build locally: `pnpm --filter orchestratr build`, then `pnpm --filter @orchestratr/desktop dist:mac` (or `dist:win`, `dist:linux`), with the three `ORX_*` values in the environment.
