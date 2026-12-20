@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { isPlausibleInviteToken, MEMBER_ROLE_LABELS, type MemberRole } from "@orchestratr/core";
 import { SignInButton } from "@/components/SignInButton";
-import { Wordmark } from "@/components/Wordmark";
+import { Logo } from "@/components/Logo";
 import { getCurrentUser } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
 import { JoinButton } from "./JoinButton";
@@ -44,7 +44,7 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
   return (
     <main className="grid min-h-dvh place-items-center p-6">
       <div className="flex w-full max-w-form flex-col gap-6">
-        <Wordmark />
+        <Logo />
         {preview.is_valid && preview.project_name && preview.role ? (
           <>
             <div className="flex flex-col gap-2">

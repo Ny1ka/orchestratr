@@ -1,11 +1,18 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { cookies } from "next/headers";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 import "./globals.css";
 
-const geistSans = Geist({ subsets: ["latin"], variable: "--font-geist-sans", weight: ["400", "500", "600"] });
-const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", weight: ["400", "500", "600"] });
+// Geist Mono is the one typeface (the design system's files, bundled so builds never fetch fonts).
+const geistMono = localFont({
+  src: [
+    { path: "./fonts/GeistMono-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/GeistMono-500.woff2", weight: "500", style: "normal" },
+  ],
+  variable: "--font-geist-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: { default: "Orchestratr", template: "%s · Orchestratr" },
@@ -23,7 +30,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <html lang="en" data-theme={theme} className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="en" data-theme={theme} className={geistMono.variable}>
       <body>{children}</body>
     </html>
   );

@@ -1,8 +1,8 @@
 # ProjectHome
 
-The composed project home screen: header, progress hero, phase row, then In motion and Recent activity side by side.
+The composed project home: top bar, title block, the spotlight beside the merge queue, the phase row, then In motion and Recent activity.
 
-- It must fit one screen at 1440 × 900 with no scrolling.
-- Left rail at `size-rail`; content max `size-content`; sections `space-6` apart.
-- The order is fixed: identity (name, version, sync, people), how far (hero), where (phases), what's moving (claims), what just happened (activity).
-- Lime appears only on progress, the current phase and the latest version tag.
+- Read top to bottom it answers: which project and where it stands (title block), how far along (spotlight), what is merging (queue), where in the plan (phases), who is working (In motion), what just happened (activity).
+- Above the fold at 1440 × 900: top bar, title block, spotlight, queue and phases. In motion and activity may sit just below.
+- Content maxes out at `size-content`; sections are `space-6` apart; cards in a row are `space-4` apart.
+- Lime appears only in the logo, the chart, progress fills, the current phase and the latest version tag.

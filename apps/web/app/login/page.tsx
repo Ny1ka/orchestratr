@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { SignInButton } from "@/components/SignInButton";
-import { Wordmark } from "@/components/Wordmark";
+import { Logo } from "@/components/Logo";
 import { getCurrentUser } from "@/lib/data";
 import { safeNextPath } from "@/lib/env";
 
@@ -15,7 +15,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="grid min-h-dvh place-items-center p-6">
       <div className="flex w-full max-w-form flex-col gap-6">
-        <Wordmark />
+        <Logo />
         <div className="flex flex-col gap-2">
           <h1 className="heading m-0">Sign in</h1>
           <p className="body m-0 text-muted">

@@ -6,4 +6,4 @@ A small mono chip for versions and file areas.
 - **Older version** (`orx-tag`): plain border.
 - **File area** (`orx-tag--area`): area name or glob in `text-muted`, used on task cards and claims.
 - Versions come from git tags and always keep their `v` prefix.
-- The project header shows the current version large in `metric-lg`; this chip is for lists, cards and the activity feed.
+- The title block shows the latest version as this chip beside the sync pill; older versions appear in lists and the Versions view.

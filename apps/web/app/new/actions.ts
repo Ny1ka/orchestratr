@@ -44,5 +44,5 @@ export async function createProject(_previous: CreateProjectState, formData: For
     return { error: "The project was not created. Try again.", fieldErrors: {} };
   }
 
-  redirect(`/p/${(data as { slug: string }).slug}`);
+  redirect(`/p/${(data as { slug: string }).slug}/setup`);
 }

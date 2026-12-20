@@ -11,3 +11,7 @@ export { ProgressBar, type ProgressBarProps } from "./ProgressBar";
 export { SyncPill, type SyncPillProps } from "./SyncPill";
 export { TaskCard, type TaskCardClaim, type TaskCardProps } from "./TaskCard";
 export { VersionTag, type VersionTagProps } from "./VersionTag";
+export { DeltaChip, type DeltaChipProps } from "./DeltaChip";
+export { Icon, type IconName } from "./Icon";
+export { QueueStack, type QueueStackEntry } from "./QueueStack";
+export { StatCard, type StatCardProps } from "./StatCard";

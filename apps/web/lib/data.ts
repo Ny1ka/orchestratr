@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
+import type { SetupFacts } from "@orchestratr/core";
 import { createClient } from "@/lib/supabase/server";
 import type {
   AreaRow,
@@ -20,7 +21,7 @@ import type {
 } from "@/lib/types";
 
 const PROJECT_COLUMNS =
-  "id, name, slug, repo_full_name, default_branch, template, current_version, github_installation_id, github_protection, github_protection_note";
+  "id, name, slug, repo_full_name, default_branch, template, current_version, github_installation_id, github_protection, github_protection_note, created_at";
 
 export const getCurrentUser = cache(async (): Promise<UserRow | null> => {
   const supabase = await createClient();
@@ -188,6 +189,23 @@ export async function getMergeEvents(projectId: string): Promise<EventRow[]> {
   return (data ?? []) as EventRow[];
 }
 
+const CHART_MERGE_LIMIT = 10_000;
+
+/** Merge times since a date, for the spotlight chart: only timestamps, so long ranges stay cheap. */
+export async function getMergeTimes(projectId: string, since: Date): Promise<{ created_at: string }[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select("created_at")
+    .eq("project_id", projectId)
+    .eq("type", "merged")
+    .gte("created_at", since.toISOString())
+    .order("created_at", { ascending: false })
+    .limit(CHART_MERGE_LIMIT);
+  if (error) throw error;
+  return (data ?? []) as { created_at: string }[];
+}
+
 const PEOPLE_AGENT_WINDOW_DAYS = 90;
 const PEOPLE_DONE_WINDOW_DAYS = 7;
 
@@ -206,4 +224,24 @@ export async function getPeopleActivity(projectId: string, now: Date = new Date(
   if (claims.error) throw claims.error;
   if (events.error) throw events.error;
   return { agentHistory: (claims.data ?? []) as PeopleActivity["agentHistory"], recentEvents: (events.data ?? []) as EventRow[] };
+}
+
+/** What the setup guide can see for itself: the GitHub link, the team, the tasks, and whether anyone (or you) has claimed a task. */
+export async function getSetupFacts(snapshot: ProjectSnapshot, userId: string): Promise<SetupFacts> {
+  const supabase = await createClient();
+  const { project } = snapshot;
+  const [anyone, mine] = await Promise.all([
+    supabase.from("claims").select("id", { count: "exact", head: true }).eq("project_id", project.id),
+    supabase.from("claims").select("id", { count: "exact", head: true }).eq("project_id", project.id).eq("user_id", userId),
+  ]);
+  if (anyone.error) throw anyone.error;
+  if (mine.error) throw mine.error;
+  return {
+    repoNamed: Boolean(project.repo_full_name),
+    githubLinked: project.github_installation_id !== null,
+    memberCount: snapshot.members.length,
+    taskCount: snapshot.tasks.length,
+    anyoneClaimed: (anyone.count ?? 0) > 0,
+    iClaimed: (mine.count ?? 0) > 0,
+  };
 }

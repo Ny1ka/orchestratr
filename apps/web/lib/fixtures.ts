@@ -1,4 +1,4 @@
-import type { TaskStatus } from "@orchestratr/core";
+import type { SetupFacts, TaskStatus } from "@orchestratr/core";
 import type { EventRow, PeopleActivity, ProjectSnapshot, ReleaseRow, TaskRow } from "@/lib/types";
 
 /** The seeded demo project as in-memory rows, for the development-only preview routes. */
@@ -63,6 +63,7 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
       github_installation_id: 1,
       github_protection: "on",
       github_protection_note: null,
+      created_at: ago(60 * 24 * 48),
     },
     members: [
       { role: "owner", joined_at: ago(60 * 24 * 30), user: users.nia },
@@ -166,7 +167,7 @@ export function demoMergeEvents(now: Date = new Date()): EventRow[] {
     id: 100 - index,
     type: "merged",
     actor_id: actor,
-    payload_json: { task_number: number, title, pr_number: 40 + number },
+    payload_json: { task_id: `t-${number}`, task_number: number, title, pr_number: 40 + number },
     created_at: ago(minutes),
   }));
 }
@@ -181,6 +182,33 @@ export function demoPeopleActivity(now: Date = new Date()): PeopleActivity {
       { user_id: "u-aidan", agent: "claude-code" },
       { user_id: "u-noor", agent: "claude-code" },
     ],
-    recentEvents: demoMergeEvents(now),
+    recentEvents: demoMergeEvents(now).filter((event) => now.getTime() - Date.parse(event.created_at) < 7 * DEMO_DAY * 60_000),
   };
+}
+
+/**
+ * A steady few merges a day for the spotlight chart, going back six months: the demo's real merges plus filler with
+ * fixed counts (no randomness, so screenshots don't change).
+ */
+export function demoChartMerges(now: Date = new Date()): EventRow[] {
+  const pattern = [1, 0, 3, 2, 3, 0, 0, 2, 1, 3, 3, 1, 2, 1, 4, 5, 4, 0, 2, 3, 4, 3, 1, 2, 2, 3, 5, 5, 5, 1, 2, 3, 4, 4, 6, 2, 1, 5, 5, 5, 5, 4, 4, 4, 4, 5, 5, 4, 1, 3, 2, 4];
+  const filler: EventRow[] = [];
+  let id = 1000;
+  for (let day = 8; day < 182; day += 1) {
+    const count = pattern[day % pattern.length]!;
+    for (let index = 0; index < count; index += 1) {
+      filler.push({ id: id++, type: "merged", actor_id: "u-nia", payload_json: {}, created_at: new Date(now.getTime() - (day * DEMO_DAY + index * 37) * 60_000).toISOString() });
+    }
+  }
+  return [...demoMergeEvents(now), ...filler];
+}
+
+/** Older releases for the chart's white bars, on top of the three the Versions demo lists. */
+export function demoChartReleases(now: Date = new Date()): { created_at: string; tag: string }[] {
+  const ago = (days: number) => new Date(now.getTime() - days * DEMO_DAY * 60_000).toISOString();
+  return [...demoReleases(now), { created_at: ago(23), tag: "v0.3.2" }, { created_at: ago(38), tag: "v0.3.0" }];
+}
+
+export function demoSetupFacts(): SetupFacts {
+  return { repoNamed: true, githubLinked: true, memberCount: 3, taskCount: 29, anyoneClaimed: true, iClaimed: true };
 }

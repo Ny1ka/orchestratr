@@ -12,6 +12,7 @@ export interface ProjectRow {
   /** Branch protection on the default branch: on, unavailable (plan or permission), failed, or not yet tried. */
   github_protection: "on" | "unavailable" | "failed" | null;
   github_protection_note: string | null;
+  created_at?: string;
 }
 
 export interface UserRow {

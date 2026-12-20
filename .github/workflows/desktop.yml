@@ -49,3 +49,22 @@ jobs:
           name: orchestratr-${{ matrix.os }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+
+  # A desktop-v* tag publishes the three downloads as a GitHub release, so friends get one stable link:
+  # https://github.com/<owner>/<repo>/releases/latest (set it as NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL on the dashboard).
+  publish:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - run: gh release create "$TAG" downloads/* --repo "$REPO" --title "Orchestratr desktop ${TAG#desktop-v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}

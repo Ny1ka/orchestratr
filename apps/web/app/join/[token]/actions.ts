@@ -15,5 +15,5 @@ export async function acceptInvite(token: string, _previous: JoinState): Promise
   if (error || typeof data !== "string") {
     return { error: error?.code === "P0001" ? "This invite link has expired. Ask for a new one." : "This invite link is not valid." };
   }
-  redirect(`/p/${data}`);
+  redirect(`/p/${data}/setup`);
 }

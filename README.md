@@ -5,7 +5,23 @@ A coordination layer for software projects where several people build at once, e
 1. **It shows the project.** What version it is, how far along, who is working on what, and whether anything is at risk.
 2. **It keeps parallel work from colliding.** Task claims, file-area leases, one branch and worktree per task, continuous dry-run merges, and a merge queue.
 
-![Project home: version, overall progress, phases, active work and recent activity](docs/screenshots/home.png)
+![Project home: overall progress with merges per day, the merge queue, open overlaps, phases, work in motion and recent activity](docs/screenshots/home.png)
+
+## Getting your team on it
+
+People download one app. A setup guide in the dashboard then walks each person through the rest and ticks steps off as it sees them happen.
+
+| Who | Steps |
+| --- | --- |
+| **The project owner** | Create the project (pick the Roblox or Blank template) → install the desktop app and `orx login` → `orx init <project>` in the repository and push the setup commit → connect GitHub → add tasks → invite the team → claim the first task |
+| **A teammate** | Open the invite link → install the desktop app and `orx login` → clone the repository and `orx init` → claim a task |
+| **A viewer** | Nothing: they follow along on the dashboard |
+
+The guide opens by itself after you create a project or accept an invite. The home page shows a **Finish setting up** card until it's done, and the guide stays in the project menu after that. Steps Orchestratr can check itself (GitHub connected, tasks added, team invited, first claim) turn green on their own. Steps on your own computer turn green with your first claim.
+
+| Owner's guide | A teammate's guide (light theme) |
+| --- | --- |
+| ![Setup guide for the owner: seven steps, the current one open with the download button and orx login](docs/screenshots/setup.png) | ![Setup guide for a teammate: set up your computer, get the repository, start the first task](docs/screenshots/setup-teammate.png) |
 
 ## How it works
 
@@ -16,7 +32,7 @@ flowchart LR
     ORX -->|git| WT["one worktree + branch per task"]
   end
   ORX <-->|HTTPS + realtime| Server["Orchestratr server<br/>Supabase: tasks, claims, leases, events"]
-  Server --> Dash["Dashboard<br/>home, board, timeline, versions"]
+  Server --> Dash["Dashboard<br/>home, board, timeline, versions, people"]
   Server <--> Queue["Merge queue worker"] <--> GH["GitHub App<br/>PRs, checks, tags"]
   GH -->|webhooks| Server
 ```
@@ -32,7 +48,7 @@ A day with Orchestratr looks like this:
      before changing shared files there.
    ```
 4. **Sync keeps branches honest.** `check_conflicts` (or `orx sync`) fetches, rebases onto `main` when the worktree is clean, and dry-runs a merge against `main` and every teammate branch that touched the same files. The result is **In sync**, **Overlap** (same files, no textual conflict) or **Conflict**, with the exact files and conflict hunks. Nothing is ever resolved silently; the agent fixes conflicts on its own branch.
-5. **Shared interfaces are announced.** When an agent changes a RemoteEvent name, a module's exports or a schema, it calls `record_contract_change`. Every other agent sees it on its next check-in.
+5. **Shared interfaces are announced.** When an agent changes a RemoteEvent name, a module's exports or a schema, it calls `record_contract_change`. On Roblox projects `orx sync` also spots renamed RemoteEvents and RemoteFunctions and changed exports from modules in `Shared` by itself. Every other agent sees the change on its next check-in.
 6. **Finish through the queue.** `request_merge` (or `orx done`) runs a final check, pushes, and queues the task. The card moves to In review. The merge queue worker brings the branch up to date with `main`, opens a pull request, waits for every check, and squash-merges it as `#42 Bomb plant and defuse timer (#61)`. Everyone else's agent hears "main moved" with what it means for their own task. If the merge conflicts or a check fails, the task bounces back to its owner with the files, the hunks and the other task that caused it.
 7. **Tag a release.** Push a tag like `v0.5.0` on `main` and it shows on Versions with a changelog built from the tasks merged since the last tag.
 
@@ -40,73 +56,111 @@ Guard rails catch what agents forget. GitHub branch protection refuses pushes to
 
 ## Screens
 
+The interface follows the Orchestratr design system: near-black and gray with one lime signal color, one glowing spotlight panel per screen, big light numbers, and status always written as a word ("In sync", "Overlap", "Conflict"), never shown by color alone. Everything is set in Geist Mono. Dark is the default and light is a full equal (account menu, top right).
+
 ### Project home
 
-Answers five questions at a glance: what version is this, how far along is it, who's working, what's in motion, and is anything at risk. Overall progress is a weighted average of phase progress. A task counts 0 in Backlog or Ready, 0.5 In progress, 0.8 In review and 1 Done. The sync pill in the header shows the worst state across all active work, always as a word, never as colour alone. Everything updates live.
+A top bar with the project's views as pill tabs (Home, Board, Timeline, Versions, People), the collaborators who are online, and Invite. Below it is the project's type, team and start date, its name, the current version and the worst sync state across all active work.
+
+- **Overall progress** is the spotlight. It is a weighted average of phase progress: a task counts 0 in Backlog or Ready, 0.5 In progress, 0.8 In review and 1 Done. Beside it is how many tasks finished this week.
+- **Merges per day** covers the last 2, 8 or 26 weeks. White bars are days a version was tagged. Hover a bar, or tab to the chart and use the arrow keys, to see the exact count, the date and the change from the day before.
+- **Merge queue** shows the task being merged now, its branch and owner, how far it is through Rebase, Checks and Merge, and how many wait behind it. If a merge bounces, the card says who it went back to.
+- **Open overlaps** counts the pairs of people working on the same files, and says where.
+- **Phases** fill as tasks move. The current phase is the only tinted card.
+- **In motion** and **Recent activity** list who is working on what, with which agent (`CC` Claude Code, `CX` Codex), and what just happened. Everything updates live.
+
+| Merges per day, one bar selected | Light theme |
+| --- | --- |
+| ![The spotlight chart with a tooltip: 1 merge, Mon Dec 7, down 3 from the day before](docs/screenshots/chart-tooltip.png) | ![Project home in the light theme](docs/screenshots/home-light.png) |
 
 ### Board
 
-Backlog · Ready · In progress · In review · Done. Cards show the title, the file area, the branch, the agent (`CC` Claude Code, `CX` Codex) and the sync state. Drag cards to move them, or use only the keyboard: arrows move focus, Enter opens a card, M moves it. Cards move by themselves when an agent claims a task or asks to merge.
+Backlog · Ready · In progress · In review · Done, filtered by phase. Cards show the title, the file area, the branch, the agent and the sync state. Drag cards to move them, or use only the keyboard: arrows move focus, Enter opens a card, M moves it. Cards move by themselves when an agent claims a task or asks to merge.
 
 ![Board with five columns; claimed cards show branch, agent and sync state](docs/screenshots/board.png)
 
 ### Task drawer
 
-Opening a card shows the claim: who, which agent, how long, the branch, and the files that overlap or conflict. Builders can edit the title, status, phase, assignee, file areas and description here.
+Opening a card shows its details, and for a claimed task the claim itself: who, which agent, how long, the branch, and any files that overlap or conflict. Builders edit the title, status, phase, assignee, file areas and description here.
 
-![Task drawer showing an overlapping claim with the files involved](docs/screenshots/task-drawer.png)
-
-### Settings
-
-Owners connect GitHub (install the Orchestratr GitHub App and see whether branch protection is on) and manage the project's phases: rename, reorder, set target dates and weights (the share column shows each phase's weight in overall progress), and add or delete phases. On a live project, Settings also holds the project details (name, repo, default branch) and invite links with a role (Owner, Builder or Viewer) and an expiry. The preview below shows the GitHub section and the phase editor.
-
-![Settings: phase editor with status, target date, weight and share](docs/screenshots/settings.png)
-
-### Sign in, and the light theme
-
-Sign-in is GitHub only. Invite links open a join page that shows the project and role before you accept. Dark is the default theme; light is a full equal, switched from the rail.
-
-| Sign in | Light theme |
-| --- | --- |
-| ![Sign-in page with Continue with GitHub](docs/screenshots/sign-in.png) | ![Project home in the light theme](docs/screenshots/home-light.png) |
+![Task drawer with title, status, phase, assignee, file areas and description](docs/screenshots/task-drawer.png)
 
 ### Timeline
 
 Phases, releases and merges on one horizontal axis, drawn to scale, with today marked. The current phase is the only lime bar. Hover or tab to a release to read its changelog, or to a merge to see the task and who landed it.
 
-![Timeline: phases to scale, release markers with a changelog popover, merges and today](docs/screenshots/timeline.png)
+![Timeline: phases to scale, release markers, merges and today](docs/screenshots/timeline.png)
 
 ### Versions
 
-Every version tag, newest first, with its date, the changelog generated from merged task titles, and a diff summary (files changed, tasks included). Only the current version is lime.
+Every version tag, newest first, with its date, a changelog built from the titles of merged tasks, and a diff summary (files changed, tasks included). Only the current version is lime.
 
 ![Versions: tags newest first with changelogs and diff summaries](docs/screenshots/versions.png)
 
-People arrives in M4 and shows in the rail as disabled until then.
+### People
+
+Each collaborator with their role, whether they're live, the task they hold (with its branch, agent and sync or queue state), how many tasks they finished this week, and which agents they use.
+
+![People: one card per collaborator with role, current claim, tasks done this week and agents](docs/screenshots/people.png)
+
+### Settings
+
+Owners connect GitHub (install the Orchestratr GitHub App and see whether branch protection is on) and shape the project. Phases can be renamed, reordered, given target dates and weighted; the share column shows each phase's share of overall progress. File areas are sets of paths, and an exclusive area lets only one claim in at a time. **New Studio asset** adds an exclusive `Assets/<Name>` area for one exported model. On a live project, Settings also holds the project details (name, repo, default branch) and invite links with a role and an expiry. Settings and the setup guide live in the project menu, next to the project's name.
+
+![Settings: GitHub connection, phase editor and file areas](docs/screenshots/settings.png)
+
+### Sign in
+
+GitHub only. Invite links open a join page that shows the project and role before you accept.
+
+![Sign-in page with Continue with GitHub](docs/screenshots/sign-in.png)
 
 ## Features
 
 **Dashboard**
-- Project home, board, phase editor and invite links, live over Supabase Realtime.
+- Home, board, timeline, versions, people, settings and a setup guide, live over Supabase Realtime. Installable as a PWA, or used through the desktop app.
 - Roles: owners shape the project, builders work on tasks, viewers can only look. Row-level security enforces this in the database, not just in the UI.
 - Invite by link (`/join/<token>`). Tokens are stored only as hashes and can expire, run out of uses or be revoked.
 
 **Coordination**, five layers, cheapest first:
 
-| Layer | What it does | Status |
-| --- | --- | --- |
-| Task claims | One person per task, claimed atomically; a taken task names its holder and suggests a free one | Built |
-| File-area leases | Each claim declares the globs it expects to touch; overlaps warn both sides and the dashboard; exclusive areas (like Studio assets) allow one claim at a time | Built |
-| Isolated branches | One `orx/<n>-<slug>` branch and worktree per claim; commits on `main` are refused by a hook | Built, plus GitHub branch protection |
-| Continuous sync | Fetch, rebase, and `git merge-tree` dry-runs against `main` and overlapping branches; reports clean, overlap or conflict with hunks | Built |
-| Merge queue | One merge at a time: bring up to date with `main`, run checks, merge, tell everyone else to resync; conflicts bounce back with the hunks and the other task's intent | Built |
+| Layer | What it does |
+| --- | --- |
+| Task claims | One person per task, claimed atomically; a taken task names its holder and suggests a free one |
+| File-area leases | Each claim declares the paths it expects to touch; overlaps warn both sides and the dashboard. Exclusive areas (like Studio assets) allow one claim at a time, and overlapping exclusive areas lock each other |
+| Isolated branches | One `orx/<n>-<slug>` branch and worktree per claim; a hook refuses commits on `main`, and GitHub branch protection refuses pushes |
+| Continuous sync | Fetch, rebase, and `git merge-tree` dry runs against `main` and overlapping branches; reports In sync, Overlap or Conflict with the hunks |
+| Merge queue | One merge at a time: bring up to date with `main`, run checks, merge, tell everyone else to resync; conflicts bounce back with the hunks and the other task's intent |
 
-**Merging and releases** (the GitHub App and worker):
+**Merging and releases** (the GitHub App and the worker):
 - One merge at a time per project. Branches are brought up to date by merging `main` into them, never rewritten, and merged with the head commit pinned so nothing unchecked lands.
-- Bounces explain themselves: conflict files and hunks, the other tasks that touched those files, failed checks.
-- Version tags become releases with generated changelogs. A PR merged by hand still closes its task.
+- Bounces explain themselves: conflicting files and hunks, the other tasks that touched those files, failed checks.
+- Version tags become releases with generated changelogs. A pull request merged by hand still closes its task.
 
 **For agents**: an MCP server (`orx mcp`) with `get_project_context`, `list_tasks`, `claim_task`, `release_task`, `update_task`, `declare_files`, `check_conflicts`, `record_contract_change`, `request_merge` and `log_progress`. Work is attributed to the agent from its MCP client name. `orx init` writes the rules every agent should follow into `CLAUDE.md` and `AGENTS.md`.
+
+## The Roblox template
+
+A project made from the Roblox template starts with phases (Prototype, Core gameplay, Polish, Launch) and file areas that match a Rojo layout: Server, Client, Shared, UI, and an exclusive Assets area. `orx init` writes the starter files, and never over anything that already exists:
+
+- `default.project.json` for Rojo, mapping `src/` into ReplicatedStorage.Shared, ServerScriptService, StarterGui and StarterPlayerScripts. Every mapped folder holds a real script.
+- `rokit.toml` pinning Rojo 7.8.1, Wally 0.3.2, Selene 0.33.0 and StyLua 2.7.0. `wally.toml`, `selene.toml`, `stylua.toml` and `.github/workflows/checks.yml` run `selene src` and `stylua --check src`, so the merge queue only lands code that passes.
+- `src/ReplicatedStorage/Shared/Remotes.luau`, where every RemoteEvent and RemoteFunction is created. Renaming one there is a contract change that every other agent hears about.
+- `ROBLOX.md`, covering Packages, Studio assets as `.rbxm` files under `assets/`, and why scripts belong in `src/` rather than Team Create. The dashboard shows a one-time notice about Team Create too.
+
+Studio work that can't merge as text goes in exclusive asset areas. Add `Assets/Map` in Settings, export the model to `assets/Map.rbxm`, and only one person can hold it at a time.
+
+## The desktop app
+
+`apps/desktop` is an Electron app that opens the dashboard in its own window and installs the `orx` command. It bundles its own Node, so friends install nothing else: on first launch it writes an `orx` launcher to `~/.local/bin` (macOS, Linux) or `%LOCALAPPDATA%\Orchestratr\bin` (Windows), pointed at your Supabase project, and asks before adding that folder to the PATH. **File > Install the orx command…** does it again. The window shows only the dashboard and the GitHub sign-in; every other link opens in the browser.
+
+To publish it for your friends:
+
+1. In the GitHub repository's Settings > Secrets and variables > Actions > Variables, set `ORX_DASHBOARD_URL` (your deployed dashboard), `ORX_SUPABASE_URL` and `ORX_SUPABASE_PUBLISHABLE_KEY`. These are public values.
+2. Push a tag such as `desktop-v0.1.0`. The **Desktop app** workflow builds the macOS (`.dmg`, `.zip`), Windows (`.exe`) and Linux (`.AppImage`) downloads and publishes them as a GitHub release.
+3. Set `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` on the dashboard to `https://github.com/<owner>/<repo>/releases/latest`, so the setup guide links to it.
+
+The builds aren't code-signed yet, so macOS asks people to right-click > Open the first time, and Windows SmartScreen asks them to choose "Run anyway". To build locally: `pnpm --filter orchestratr build`, then `pnpm --filter @orchestratr/desktop dist:mac` (or `dist:win`, `dist:linux`), with the three `ORX_*` values in the environment.
 
 ## Status
 
@@ -116,7 +170,7 @@ People arrives in M4 and shows in the rail as disabled until then.
 | M1 Dashboard | Home, board with drag and keyboard moves, phase editing, progress math, live updates | Done |
 | M2 Coordination | `orx` CLI and MCP server, claims, leases, worktrees, sync, hooks | Done |
 | M3 Merging | GitHub App, webhooks, branch protection, merge queue worker, releases, Timeline and Versions | Done |
-| M4 Roblox + ship | Roblox template (Rojo, Wally, Selene, StyLua), People view, desktop app, two-person end-to-end test | Planned |
+| M4 Roblox + ship | Roblox template (Rojo, Wally, Selene, StyLua), automatic contracts, Studio asset areas, People view, setup guide, desktop app, two-person end-to-end test | Done |
 
 ## Layout
 
@@ -124,20 +178,21 @@ People arrives in M4 and shows in the rail as disabled until then.
 | --- | --- |
 | `apps/web` | Next.js dashboard (installable PWA) |
 | `apps/worker` | Merge queue worker: GitHub PRs, checks, merges, branch protection, webhooks, releases |
+| `apps/desktop` | Electron desktop app: the dashboard in a window, and the `orx` command |
 | `packages/cli` | `orx` CLI and MCP server |
-| `packages/core` | Domain logic shared by every app: types, progress math, globs, sync classification, templates |
+| `packages/core` | Domain logic shared by every app: types, progress math, globs, sync classification, templates, contracts, setup steps |
 | `packages/ui` | Design-system tokens, component CSS and React primitives. The only source of visual values |
 | `supabase` | Migrations, seed data, local config and database tests |
 | `docs` | Decisions, the design-system reference and screenshots |
 
 ## Run it (no Docker)
 
-Orchestratr runs against a hosted Supabase project, so nobody needs Docker. Only the person hosting a deployment does this setup, once. Friends will just download the app (see `docs/DECISIONS.md`, "Distribution").
+Orchestratr runs against a hosted Supabase project, so nobody needs Docker. Only the person hosting a deployment does this setup, once. Everyone else downloads the desktop app and follows the setup guide.
 
 1. `pnpm install`
 2. Create a free project at supabase.com. Under Authentication > Providers, enable GitHub using a GitHub OAuth app whose callback URL is `https://<project-ref>.supabase.co/auth/v1/callback`. Under Authentication > URL Configuration, add `http://localhost:3000/**` and `http://127.0.0.1:47615/callback` (for `orx login`) to the redirect URLs.
 3. Apply the schema: `npx supabase link --project-ref <project-ref>`, then `npx supabase db push`. Add `--include-seed` to also load the demo project.
-4. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill in the project URL and publishable key (Settings > API).
+4. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill in the project URL and publishable key (Settings > API). Set `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` once the desktop app is published (below), so the setup guide's Download button appears.
 5. `pnpm dev`, then open http://localhost:3000.
 
 With the seed loaded, sign in and open `/join/demo-invite-token-for-local-dev-only-000000` to join the demo project. Don't seed a production project.
@@ -160,28 +215,28 @@ Merging, branch protection and releases need a GitHub App and the worker. Withou
 
 ## The `orx` CLI and MCP server
 
-`orx` is how people and their agents take part. Build it with `pnpm --filter orchestratr build`, then put `packages/cli/dist/orx.js` on your `PATH` as `orx` (for example `ln -s "$PWD/packages/cli/dist/orx.js" ~/.local/bin/orx`). It needs Node 22+ and git 2.38+. The M4 desktop app will install it for you.
+`orx` is how people and their agents take part. The desktop app installs it. To run it from source instead, build it with `pnpm --filter orchestratr build` and put `packages/cli/dist/orx.js` on your `PATH` as `orx` (for example `ln -s "$PWD/packages/cli/dist/orx.js" ~/.local/bin/orx`). From source it needs Node 22+; either way it needs git 2.38+.
 
 ```sh
-orx login --url https://<project-ref>.supabase.co --key <publishable-key>   # once per machine
+orx login                # once per machine (from source: add --url <supabase-url> --key <publishable-key>)
 orx init blockstrike     # in your clone: links the repo, writes agent rules, .mcp.json, hooks
 orx claim 42             # claims #42 and creates .orx/worktrees/42-bomb-timer on orx/42-bomb-timer
 orx sync                 # fetch, rebase if clean, dry-run merges against main and teammates, push
 orx done                 # final sync and join the merge queue
 ```
 
-`orx init` commits nothing. It writes `.orx/project.json`, rules blocks in `CLAUDE.md` and `AGENTS.md`, `.mcp.json` (Claude Code), `.codex/config.toml` (Codex), a Claude Code pre-edit hook in `.claude/settings.json`, and git `pre-commit` and `pre-push` hooks. Commit everything except the git hooks so teammates get them too; the pre-commit hook allows exactly these files onto `main`.
+`orx init` commits nothing. It writes `.orx/project.json`, rules blocks in `CLAUDE.md` and `AGENTS.md`, `.mcp.json` (Claude Code), `.codex/config.toml` (Codex), a Claude Code pre-edit hook in `.claude/settings.json`, git `pre-commit` and `pre-push` hooks, and on Roblox projects the starter files. Commit everything except the git hooks so teammates get them too; the pre-commit hook allows exactly these files onto `main`.
 
 Other commands: `orx status`, `orx tasks`, `orx declare <glob>`, `orx progress <note>`, `orx release` and `orx logout`. Run `orx help` for the full list.
 
 ## Preview the UI without a backend
 
-`pnpm dev`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions` and `/settings`). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
+`pnpm dev`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions`, `/people`, `/settings` and `/setup`; `/setup?role=builder` shows a teammate's guide and `?step=1` to `7` shows an owner part way through). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
 
 ## Checks
 
 ```sh
-pnpm test        # core unit tests, database tests (PGlite), CLI and worker tests (PGlite + real git)
+pnpm test        # core, database (PGlite), CLI, worker and desktop tests, including the two-person acceptance run
 pnpm typecheck
 pnpm build
 ```

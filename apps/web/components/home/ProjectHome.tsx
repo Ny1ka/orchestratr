@@ -1,61 +1,59 @@
 import Link from "next/link";
-import { PROGRESS_RULE_TEXT, toPercent } from "@orchestratr/core";
-import { ActivityFeed, AvatarStack, ClaimRow, PhaseCard, ProgressBar, SyncPill } from "@orchestratr/ui";
+import { ActivityFeed, ClaimRow, PhaseCard, QueueStack, StatCard, SyncPill, VersionTag } from "@orchestratr/ui";
 import { CopyButton } from "@/components/CopyButton";
+import { SetupBanner } from "@/components/setup/SetupBanner";
+import { Spotlight } from "@/components/home/Spotlight";
 import { TeamCreateBanner } from "@/components/home/TeamCreateBanner";
 import type { HomeView } from "@/lib/views";
 
 const CLAIM_COMMAND = "orx claim";
 
+function progressSummary(view: HomeView): string {
+  const parts = [`${view.doneCount} of ${view.taskCount} tasks done`];
+  const current = view.currentPhaseIndex >= 0 ? view.phases[view.currentPhaseIndex] : undefined;
+  if (current) parts.push(`Phase ${view.currentPhaseIndex + 1} of ${view.phases.length}, ${current.name}`);
+  else if (view.inProgressCount > 0) parts.push(`${view.inProgressCount} in progress`);
+  return parts.join(" · ");
+}
+
 export function ProjectHome({ view, basePath }: { view: HomeView; basePath: string }) {
   const { project } = view;
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex items-center gap-3">
-        <h1 className="heading m-0">{project.name}</h1>
-        {project.current_version ? (
-          <span className="metric-lg text-signal-text" aria-label={`Version ${project.current_version}`}>
-            {project.current_version}
+      <header className="orx-titleblock">
+        <div className="min-w-0">
+          <div className="orx-titleblock__eyebrow">{view.eyebrow}</div>
+          <h1 className="orx-titleblock__name">{project.name}</h1>
+        </div>
+        <div className="orx-titleblock__aside">
+          {project.current_version ? (
+            <span aria-label={`Version ${project.current_version}`}>
+              <VersionTag variant="latest">{project.current_version}</VersionTag>
+            </span>
+          ) : (
+            <span className="mono-meta text-muted">No releases yet</span>
+          )}
+          <span aria-live="polite">
+            <SyncPill health={view.headerHealth} detail={view.headerDetail ?? undefined} />
           </span>
-        ) : (
-          <span className="mono-meta text-muted">No releases yet</span>
-        )}
-        <span aria-live="polite">
-          <SyncPill health={view.headerHealth} detail={view.headerDetail ?? undefined} />
-        </span>
-        <span className="flex-1" />
-        <AvatarStack people={view.people} />
-        {view.canInvite ? (
-          <Link href={`${basePath}/settings#invites`} className="orx-btn">
-            Invite
-          </Link>
-        ) : null}
+        </div>
       </header>
 
+      {view.setup && !view.setup.complete ? <SetupBanner progress={view.setup} href={`${basePath}/setup`} /> : null}
       {project.template === "roblox" ? <TeamCreateBanner projectId={project.id} /> : null}
 
-      <section className="orx-card orx-hero" aria-label="Overall progress" title={PROGRESS_RULE_TEXT}>
-        <div>
-          <div className="orx-hero__label">Overall progress</div>
-          <div className="orx-hero__num">
-            {toPercent(view.overall)}
-            <small>%</small>
-          </div>
+      <div className="home-spotlight-row">
+        <Spotlight view={view.spotlight} overall={view.overall} summary={progressSummary(view)} basePath={basePath} />
+        <div className="flex min-w-0 flex-col gap-4">
+          <QueueStack entry={view.queue} />
+          <StatCard
+            label="Open overlaps"
+            icon="alert"
+            value={String(view.overlaps.count)}
+            foot={view.overlaps.count > 0 ? [view.overlaps.where, view.overlaps.who].filter(Boolean).join(" · ") : "Nobody is editing the same files."}
+          />
         </div>
-        <div>
-          <ProgressBar fraction={view.overall} label="Overall progress" large />
-          <div className="orx-hero__summary">
-            <span>
-              {view.doneCount} of {view.taskCount} tasks done · {view.inProgressCount} in progress
-            </span>
-            {view.currentPhaseIndex >= 0 ? (
-              <span className="orx-num">
-                Phase {view.currentPhaseIndex + 1} of {view.phases.length}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      </section>
+      </div>
 
       {view.phases.length === 0 ? (
         <section className="orx-card flex items-center justify-between gap-3 px-4 py-3" aria-label="Phases">
@@ -66,9 +64,7 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
             </Link>
           ) : null}
         </section>
-      ) : null}
-
-      {view.phases.length > 0 ? (
+      ) : (
         <section aria-label="Phases" className="grid gap-4" style={{ gridTemplateColumns: `repeat(${Math.min(view.phases.length, 6)}, minmax(0, 1fr))` }}>
           {view.phases.map((phase) => (
             <Link key={phase.id} href={`${basePath}/board?phase=${phase.id}`} className="no-underline" aria-label={`${phase.name}: open on the board`}>
@@ -84,11 +80,11 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
             </Link>
           ))}
         </section>
-      ) : null}
+      )}
 
       <div className="grid grid-cols-2 gap-6">
         <section aria-labelledby="in-motion-heading">
-          <div className="orx-column__head mb-2">
+          <div className="orx-panel-head">
             <span id="in-motion-heading">In motion</span>
             <span className="orx-num">{view.claims.length}</span>
           </div>
@@ -110,7 +106,7 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
             ) : (
               <div className="flex items-center justify-between gap-3 py-3">
                 <p className="caption m-0 text-muted">
-                  Nobody is working on a task. Run <code className="code text-text">{CLAIM_COMMAND}</code> from your agent to start one.
+                  No tasks in motion. Run <code className="code text-text">{CLAIM_COMMAND}</code> from your agent to start one.
                 </p>
                 <CopyButton value={CLAIM_COMMAND} />
               </div>
@@ -119,9 +115,11 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
         </section>
 
         <section aria-labelledby="activity-heading">
-          <div className="orx-column__head mb-2">
+          <div className="orx-panel-head">
             <span id="activity-heading">Recent activity</span>
-            <Link href={`${basePath}/timeline`}>View timeline</Link>
+            <Link href={`${basePath}/timeline`} className="no-underline hover:text-text">
+              View timeline
+            </Link>
           </div>
           <div className="orx-card px-4 py-1">
             <ActivityFeed items={view.activity} emptyText="Nothing has happened yet. Claims, merges and releases show up here as they happen." />

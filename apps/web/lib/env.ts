@@ -19,3 +19,15 @@ export function safeNextPath(next: string | null | undefined, fallback = "/"): s
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
   return next;
 }
+
+/** The desktop app's download page, if the host set one. Only http(s) links are used. */
+export function desktopDownloadUrl(): string | null {
+  const url = process.env.NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL?.trim();
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}

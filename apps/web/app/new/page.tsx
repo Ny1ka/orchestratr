@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Wordmark } from "@/components/Wordmark";
+import { Logo } from "@/components/Logo";
 import { getMyProjects, requireUser } from "@/lib/data";
 import { CreateProjectForm } from "./CreateProjectForm";
 
@@ -13,7 +13,7 @@ export default async function NewProjectPage() {
   return (
     <main className="mx-auto flex w-full max-w-form flex-col gap-6 px-6 py-8">
       <div className="flex items-center justify-between">
-        <Wordmark />
+        <Logo />
         {projects[0] ? (
           <Link href={`/p/${projects[0].slug}`} className="caption text-muted">
             Back to {projects[0].name}

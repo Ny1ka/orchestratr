@@ -1,5 +1,17 @@
 import {
+  chartAxisDates,
   claimHealth,
+  describeArea,
+  DEFAULT_CHART_RANGE,
+  mergesPerDay,
+  setupProgress,
+  splitPercent,
+  tasksDoneSince,
+  weekAgo,
+  type ChartDay,
+  type ChartRangeWeeks,
+  type SetupFacts,
+  type SetupProgress,
   describeEvent,
   formatDuration,
   formatRelativeTime,
@@ -17,7 +29,7 @@ import {
   type TaskStatus,
 } from "@orchestratr/core";
 import { formatCalendarDate, isPastCalendarDate } from "@/lib/format";
-import type { ClaimRow, MergeQueueRow, ProjectRow, ProjectSnapshot, SyncReportRow } from "@/lib/types";
+import type { ClaimRow, EventRow, MergeQueueRow, ProjectRow, ProjectSnapshot, SyncReportRow } from "@/lib/types";
 
 export interface PersonView {
   id: string;
@@ -59,8 +71,56 @@ export interface ActivityView {
   dateTime: string;
 }
 
+export interface ChartDayView extends ChartDay {
+  /** "Sat, Dec 12" */
+  label: string;
+}
+
+export interface SpotlightView {
+  figure: { whole: string; frac: string; text: string };
+  doneThisWeek: number;
+  range: ChartRangeWeeks;
+  days: ChartDayView[];
+  axis: { date: string; label: string }[];
+  totalMerges: number;
+}
+
+export interface QueueCardView {
+  taskTitle: string;
+  taskNumber: number | null;
+  position: number;
+  branch: string;
+  ownerName: string;
+  ownerInitials: string;
+  /** Rebase, Checks, Merge: how many steps this entry has reached. */
+  stepsDone: number;
+  status: string;
+  bounced: boolean;
+  waiting: number;
+}
+
+export interface OverlapsView {
+  count: number;
+  where: string | null;
+  who: string | null;
+}
+
+/** What the home needs beyond the snapshot: history for the chart, the week's finished work, and setup facts. */
+export interface HomeExtras {
+  merges: readonly { created_at: string }[];
+  releases: readonly { created_at: string; tag: string }[];
+  weekEvents: readonly EventRow[];
+  range: ChartRangeWeeks;
+  setupFacts: SetupFacts | null;
+}
+
 export interface HomeView {
   project: ProjectRow;
+  eyebrow: string;
+  spotlight: SpotlightView;
+  queue: QueueCardView | null;
+  overlaps: OverlapsView;
+  setup: SetupProgress | null;
   people: PersonView[];
   canInvite: boolean;
   headerHealth: ClaimHealth;
@@ -124,6 +184,15 @@ export function healthOf(claim: ClaimRow, reports: Map<string, SyncReportRow>, n
   return claimHealth(reports.get(claim.id)?.result ?? null, new Date(claim.last_heartbeat), now);
 }
 
+/** What the top bar shows on every project page. */
+export function buildShellView(snapshot: ProjectSnapshot, myRole: MemberRole | null, now: Date = new Date()) {
+  return {
+    people: [...buildPeople(snapshot, now).values()],
+    counts: { board: snapshot.tasks.filter((task) => task.status !== "done").length, people: snapshot.members.length },
+    canInvite: myRole === "owner",
+  };
+}
+
 function buildPeople(snapshot: ProjectSnapshot, now: Date): Map<string, PersonView> {
   const liveUserIds = new Set(snapshot.claims.filter((claim) => isLive(new Date(claim.last_heartbeat), now)).map((claim) => claim.user_id));
   const claimsByUser = new Map(snapshot.claims.map((claim) => [claim.user_id, claim]));
@@ -174,7 +243,133 @@ function unknownPerson(userId: string): PersonView {
   return { id: userId, displayName: "Former member", avatarUrl: null, live: false, detail: "Former member" };
 }
 
-export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | null, now: Date = new Date()): HomeView {
+const DAY_LABEL = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const AXIS_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const STARTED_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+function dateOnly(date: string): Date {
+  return new Date(`${date}T00:00:00Z`);
+}
+
+export function buildSpotlight(overall: number, extras: Pick<HomeExtras, "merges" | "releases" | "weekEvents" | "range">, now: Date): SpotlightView {
+  const days = mergesPerDay({ merges: extras.merges, releases: extras.releases, weeks: extras.range, now }).map((day) => ({
+    ...day,
+    label: DAY_LABEL.format(dateOnly(day.date)),
+  }));
+  return {
+    figure: splitPercent(overall),
+    doneThisWeek: tasksDoneSince(extras.weekEvents, weekAgo(now)),
+    range: extras.range,
+    days,
+    axis: chartAxisDates(days).map((date) => ({ date, label: AXIS_LABEL.format(dateOnly(date)) })),
+    totalMerges: days.reduce((sum, day) => sum + day.merges, 0),
+  };
+}
+
+const QUEUE_STATUS: Record<string, { stepsDone: number; status: string }> = {
+  rebasing: { stepsDone: 1, status: "Rebasing onto main" },
+  checking: { stepsDone: 2, status: "Rebased · checks running" },
+  queued: { stepsDone: 0, status: "Waiting for its turn" },
+};
+
+/** The merge queue as one card: the entry being merged now (or next), plus how many wait behind it. A bounce shows only when nothing else is moving. */
+export function buildQueueCard(snapshot: ProjectSnapshot, people: Map<string, PersonView>): QueueCardView | null {
+  const claims = new Map(snapshot.claims.map((claim) => [claim.id, claim]));
+  const tasks = new Map(snapshot.tasks.map((task) => [task.id, task]));
+  const latest = [...latestQueueEntryByClaim(snapshot.mergeQueue).values()].filter((entry) => claims.has(entry.claim_id));
+  const active = latest
+    .filter((entry) => entry.state === "queued" || entry.state === "rebasing" || entry.state === "checking")
+    .sort((a, b) => Number(b.state !== "queued") - Number(a.state !== "queued") || a.position - b.position);
+  const bounced = latest.filter((entry) => entry.state === "bounced").sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const top = active[0] ?? bounced[0];
+  if (!top) return null;
+  const claim = claims.get(top.claim_id)!;
+  const task = tasks.get(claim.task_id);
+  const owner = people.get(claim.user_id) ?? unknownPerson(claim.user_id);
+  const isBounced = top.state === "bounced";
+  const progress = QUEUE_STATUS[top.state] ?? { stepsDone: 0, status: "" };
+  return {
+    taskTitle: task?.title ?? claim.branch,
+    taskNumber: task?.number ?? null,
+    position: top.position,
+    branch: claim.branch,
+    ownerName: owner.displayName,
+    ownerInitials: initialsOf(owner.displayName),
+    stepsDone: isBounced ? 3 : progress.stepsDone,
+    status: isBounced ? `Bounced to ${firstName(owner.displayName)}` : progress.status,
+    bounced: isBounced,
+    waiting: Math.max(0, active.length - (isBounced ? 0 : 1)),
+  };
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/[\s_-]+/).filter(Boolean);
+  return (parts.length >= 2 ? `${parts[0]![0]}${parts[1]![0]}` : (parts[0] ?? "?").slice(0, 2)).toUpperCase();
+}
+
+function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? name;
+}
+
+function commonDirectory(files: readonly string[]): string | null {
+  if (files.length === 0) return null;
+  const split = files.map((file) => file.split("/").slice(0, -1));
+  const first = split[0]!;
+  let length = first.length;
+  for (const parts of split) {
+    let index = 0;
+    while (index < length && parts[index] === first[index]) index += 1;
+    length = index;
+  }
+  return length > 0 ? first.slice(0, length).join("/") : null;
+}
+
+/** Open overlaps: distinct pairs of active claims whose latest sync reported an overlap or conflict, and where the first one is. */
+export function buildOverlaps(snapshot: ProjectSnapshot, people: Map<string, PersonView>): OverlapsView {
+  const reports = latestReportsByClaim(snapshot.syncReports);
+  const claims = new Map(snapshot.claims.map((claim) => [claim.id, claim]));
+  const pairs = new Map<string, { claimIds: string[]; where: string | null }>();
+  for (const claim of snapshot.claims) {
+    const report = reports.get(claim.id);
+    if (!report || (report.result !== "overlap" && report.result !== "conflict")) continue;
+    const details = report.details_json as { area?: unknown; files?: unknown; overlaps?: unknown; conflicts?: unknown; lease_overlaps?: unknown };
+    const others = new Set<string>();
+    for (const list of [details.overlaps, details.conflicts, details.lease_overlaps]) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        const id = (item as { claim_id?: unknown })?.claim_id;
+        if (typeof id === "string" && id !== claim.id && claims.has(id)) others.add(id);
+      }
+    }
+    const files = Array.isArray(details.files) ? details.files.filter((file): file is string => typeof file === "string") : [];
+    const directory = commonDirectory(files);
+    const where = typeof details.area === "string" && details.area ? details.area : directory ? describeArea(`${directory}/**`) : null;
+    const partners = others.size > 0 ? [...others] : [""];
+    for (const other of partners) {
+      const ids = other ? [claim.id, other].sort() : [claim.id];
+      const key = ids.join("|");
+      if (!pairs.has(key)) pairs.set(key, { claimIds: ids, where });
+    }
+  }
+  const first = pairs.values().next().value as { claimIds: string[]; where: string | null } | undefined;
+  if (!first) return { count: 0, where: null, who: null };
+  const names = first.claimIds.map((id) => {
+    const claim = claims.get(id)!;
+    return firstName((people.get(claim.user_id) ?? unknownPerson(claim.user_id)).displayName);
+  });
+  return { count: pairs.size, where: first.where, who: names.length === 2 ? `${names[0]} and ${names[1]}` : (names[0] ?? null) };
+}
+
+function eyebrowFor(project: ProjectRow, memberCount: number): string {
+  const kind = project.template === "roblox" ? "Roblox game" : "Project";
+  const people = `${memberCount} ${memberCount === 1 ? "collaborator" : "collaborators"}`;
+  const started = project.created_at ? `started ${STARTED_LABEL.format(new Date(project.created_at))}` : null;
+  return [kind, people, started].filter(Boolean).join(" · ");
+}
+
+const NO_EXTRAS: HomeExtras = { merges: [], releases: [], weekEvents: [], range: DEFAULT_CHART_RANGE, setupFacts: null };
+
+export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | null, now: Date = new Date(), extras: HomeExtras = NO_EXTRAS): HomeView {
   const { project, phases, tasks } = snapshot;
   const people = buildPeople(snapshot, now);
   const reports = latestReportsByClaim(snapshot.syncReports);
@@ -244,13 +439,19 @@ export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | nu
       };
     });
 
+  const overall = overallProgress(phases.map((phase) => ({ weight: Number(phase.weight), taskStatuses: statusesByPhase.get(phase.id) ?? [] })));
   return {
     project,
+    eyebrow: eyebrowFor(project, snapshot.members.length),
+    spotlight: buildSpotlight(overall, extras, now),
+    queue: buildQueueCard(snapshot, people),
+    overlaps: buildOverlaps(snapshot, people),
+    setup: extras.setupFacts && myRole ? setupProgress(myRole, extras.setupFacts) : null,
     people: [...people.values()],
     canInvite: myRole === "owner",
     headerHealth,
     headerDetail,
-    overall: overallProgress(phases.map((phase) => ({ weight: Number(phase.weight), taskStatuses: statusesByPhase.get(phase.id) ?? [] }))),
+    overall,
     doneCount: tasks.filter((task) => task.status === "done").length,
     inProgressCount: tasks.filter((task) => task.status === "in_progress" || task.status === "in_review").length,
     taskCount: tasks.length,

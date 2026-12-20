@@ -1,6 +1,6 @@
 # AvatarStack
 
-The project's collaborators as a tight row of avatars with live presence dots; it sits at the right of the project header.
+The project's collaborators as a tight row of avatars with live presence dots; it sits at the right of the top bar.
 
 - Show up to three, then a "+N" avatar. Hovering lists everyone with role and current claim.
 - A `success` dot (`data-live`) means the person or their agent checked in within the last 5 minutes.
