@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { MEMBER_ROLE_LABELS } from "@orchestratr/core";
+import { GitHubSection, parseLinkResult } from "@/components/settings/GitHubSection";
 import { PhaseEditor } from "@/components/settings/PhaseEditor";
 import { getInvites, getMyRole, getProjectSnapshot } from "@/lib/data";
 import { formatRelativeExpiry } from "@/lib/format";
+import { githubAppConfig } from "@/lib/github-app";
 import { revokeInvite } from "./actions";
 import { addPhase, deletePhase, reorderPhases, updatePhase } from "./phase-actions";
 import { InviteForm } from "./InviteForm";
@@ -10,8 +12,14 @@ import { ProjectDetailsForm } from "./ProjectDetailsForm";
 
 export const metadata: Metadata = { title: "Settings" };
 
-export default async function SettingsPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function SettingsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ github?: string | string[] }>;
+}) {
+  const [{ slug }, { github }] = await Promise.all([params, searchParams]);
   const snapshot = await getProjectSnapshot(slug);
   const { project } = snapshot;
   const myRole = await getMyRole(project.id);
@@ -31,6 +39,14 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         </h2>
         <ProjectDetailsForm project={project} canEdit={isOwner} />
       </section>
+
+      <GitHubSection
+        project={project}
+        canEdit={isOwner}
+        configured={githubAppConfig() !== null}
+        installHref={`/github/install?project=${encodeURIComponent(project.slug)}`}
+        result={parseLinkResult(github)}
+      />
 
       <section className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="phases-heading">
         <div className="flex flex-col gap-1">

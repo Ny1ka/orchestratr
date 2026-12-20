@@ -16,8 +16,9 @@ flowchart LR
     ORX -->|git| WT["one worktree + branch per task"]
   end
   ORX <-->|HTTPS + realtime| Server["Orchestratr server<br/>Supabase: tasks, claims, leases, events"]
-  Server --> Dash["Dashboard<br/>home, board, settings"]
-  Server <--> Queue["Merge queue worker<br/>(M3)"] <--> GH["GitHub"]
+  Server --> Dash["Dashboard<br/>home, board, timeline, versions"]
+  Server <--> Queue["Merge queue worker"] <--> GH["GitHub App<br/>PRs, checks, tags"]
+  GH -->|webhooks| Server
 ```
 
 A day with Orchestratr looks like this:
@@ -32,9 +33,10 @@ A day with Orchestratr looks like this:
    ```
 4. **Sync keeps branches honest.** `check_conflicts` (or `orx sync`) fetches, rebases onto `main` when the worktree is clean, and dry-runs a merge against `main` and every teammate branch that touched the same files. The result is **In sync**, **Overlap** (same files, no textual conflict) or **Conflict**, with the exact files and conflict hunks. Nothing is ever resolved silently; the agent fixes conflicts on its own branch.
 5. **Shared interfaces are announced.** When an agent changes a RemoteEvent name, a module's exports or a schema, it calls `record_contract_change`. Every other agent sees it on its next check-in.
-6. **Finish through the queue.** `request_merge` (or `orx done`) runs a final check, pushes, and queues the task. The card moves to In review, and the server-side merge queue lands it on `main` (M3).
+6. **Finish through the queue.** `request_merge` (or `orx done`) runs a final check, pushes, and queues the task. The card moves to In review. The merge queue worker brings the branch up to date with `main`, opens a pull request, waits for every check, and squash-merges it as `#42 Bomb plant and defuse timer (#61)`. Everyone else's agent hears "main moved" with what it means for their own task. If the merge conflicts or a check fails, the task bounces back to its owner with the files, the hunks and the other task that caused it.
+7. **Tag a release.** Push a tag like `v0.5.0` on `main` and it shows on Versions with a changelog built from the tasks merged since the last tag.
 
-Guard rails catch what agents forget. A git hook refuses commits on `main`, and another hook tells Claude Code before it edits a file outside its lease or outside its task worktree.
+Guard rails catch what agents forget. GitHub branch protection refuses pushes to `main`, a git hook refuses commits there, and another hook tells Claude Code before it edits a file outside its lease or outside its task worktree.
 
 ## Screens
 
@@ -56,7 +58,7 @@ Opening a card shows the claim: who, which agent, how long, the branch, and the 
 
 ### Settings
 
-Owners manage the project's phases: rename, reorder, set target dates and weights (the share column shows each phase's weight in overall progress), and add or delete phases. On a live project, Settings also holds the project details (name, repo, default branch) and invite links with a role (Owner, Builder or Viewer) and an expiry. The preview below shows the phase editor.
+Owners connect GitHub (install the Orchestratr GitHub App and see whether branch protection is on) and manage the project's phases: rename, reorder, set target dates and weights (the share column shows each phase's weight in overall progress), and add or delete phases. On a live project, Settings also holds the project details (name, repo, default branch) and invite links with a role (Owner, Builder or Viewer) and an expiry. The preview below shows the GitHub section and the phase editor.
 
 ![Settings: phase editor with status, target date, weight and share](docs/screenshots/settings.png)
 
@@ -68,7 +70,19 @@ Sign-in is GitHub only. Invite links open a join page that shows the project and
 | --- | --- |
 | ![Sign-in page with Continue with GitHub](docs/screenshots/sign-in.png) | ![Project home in the light theme](docs/screenshots/home-light.png) |
 
-Timeline and Versions arrive in M3, and People in M4. They show in the rail as disabled until then.
+### Timeline
+
+Phases, releases and merges on one horizontal axis, drawn to scale, with today marked. The current phase is the only lime bar. Hover or tab to a release to read its changelog, or to a merge to see the task and who landed it.
+
+![Timeline: phases to scale, release markers with a changelog popover, merges and today](docs/screenshots/timeline.png)
+
+### Versions
+
+Every version tag, newest first, with its date, the changelog generated from merged task titles, and a diff summary (files changed, tasks included). Only the current version is lime.
+
+![Versions: tags newest first with changelogs and diff summaries](docs/screenshots/versions.png)
+
+People arrives in M4 and shows in the rail as disabled until then.
 
 ## Features
 
@@ -83,9 +97,14 @@ Timeline and Versions arrive in M3, and People in M4. They show in the rail as d
 | --- | --- | --- |
 | Task claims | One person per task, claimed atomically; a taken task names its holder and suggests a free one | Built |
 | File-area leases | Each claim declares the globs it expects to touch; overlaps warn both sides and the dashboard; exclusive areas (like Studio assets) allow one claim at a time | Built |
-| Isolated branches | One `orx/<n>-<slug>` branch and worktree per claim; commits on `main` are refused by a hook | Built (branch protection on GitHub in M3) |
+| Isolated branches | One `orx/<n>-<slug>` branch and worktree per claim; commits on `main` are refused by a hook | Built, plus GitHub branch protection |
 | Continuous sync | Fetch, rebase, and `git merge-tree` dry-runs against `main` and overlapping branches; reports clean, overlap or conflict with hunks | Built |
-| Merge queue | One merge at a time: bring up to date with `main`, run checks, merge, tell everyone else to resync; conflicts bounce back with the hunks and the other task's intent | Queueing built; the GitHub worker in M3 |
+| Merge queue | One merge at a time: bring up to date with `main`, run checks, merge, tell everyone else to resync; conflicts bounce back with the hunks and the other task's intent | Built |
+
+**Merging and releases** (the GitHub App and worker):
+- One merge at a time per project. Branches are brought up to date by merging `main` into them, never rewritten, and merged with the head commit pinned so nothing unchecked lands.
+- Bounces explain themselves: conflict files and hunks, the other tasks that touched those files, failed checks.
+- Version tags become releases with generated changelogs. A PR merged by hand still closes its task.
 
 **For agents**: an MCP server (`orx mcp`) with `get_project_context`, `list_tasks`, `claim_task`, `release_task`, `update_task`, `declare_files`, `check_conflicts`, `record_contract_change`, `request_merge` and `log_progress`. Work is attributed to the agent from its MCP client name. `orx init` writes the rules every agent should follow into `CLAUDE.md` and `AGENTS.md`.
 
@@ -96,7 +115,7 @@ Timeline and Versions arrive in M3, and People in M4. They show in the rail as d
 | M0 Foundations | Monorepo, design tokens, GitHub sign-in, projects and invites, data model | Done |
 | M1 Dashboard | Home, board with drag and keyboard moves, phase editing, progress math, live updates | Done |
 | M2 Coordination | `orx` CLI and MCP server, claims, leases, worktrees, sync, hooks | Done |
-| M3 Merging | GitHub App, webhooks, branch protection, merge queue worker, releases, Timeline and Versions | In progress |
+| M3 Merging | GitHub App, webhooks, branch protection, merge queue worker, releases, Timeline and Versions | Done |
 | M4 Roblox + ship | Roblox template (Rojo, Wally, Selene, StyLua), People view, desktop app, two-person end-to-end test | Planned |
 
 ## Layout
@@ -104,7 +123,7 @@ Timeline and Versions arrive in M3, and People in M4. They show in the rail as d
 | Path | What it is |
 | --- | --- |
 | `apps/web` | Next.js dashboard (installable PWA) |
-| `apps/worker` | Merge queue worker (M3) |
+| `apps/worker` | Merge queue worker: GitHub PRs, checks, merges, branch protection, webhooks, releases |
 | `packages/cli` | `orx` CLI and MCP server |
 | `packages/core` | Domain logic shared by every app: types, progress math, globs, sync classification, templates |
 | `packages/ui` | Design-system tokens, component CSS and React primitives. The only source of visual values |
@@ -122,6 +141,20 @@ Orchestratr runs against a hosted Supabase project, so nobody needs Docker. Only
 5. `pnpm dev`, then open http://localhost:3000.
 
 With the seed loaded, sign in and open `/join/demo-invite-token-for-local-dev-only-000000` to join the demo project. Don't seed a production project.
+
+### GitHub App and the merge worker
+
+Merging, branch protection and releases need a GitHub App and the worker. Without them everything else works, and Settings says GitHub isn't configured.
+
+1. Create a GitHub App (Settings > Developer settings > GitHub Apps > New):
+   - **Callback URL**: `https://<your-site>/github/callback`. **Setup URL**: `https://<your-site>/github/setup`, with **Redirect on update** ticked. Leave "Request user authorization (OAuth) during installation" off; the site runs that step itself.
+   - **Webhook URL**: `https://<your-site>/api/github/webhook`, with a random secret.
+   - **Repository permissions**: Administration (read and write, for branch protection), Contents (read and write), Pull requests (read and write), Checks (read), Commit statuses (read), Metadata (read).
+   - **Events**: Push, Pull request. (Installation events are always sent.)
+2. Generate a client secret and a private key.
+3. In `apps/web/.env.local` set `SUPABASE_SECRET_KEY` (Supabase Settings > API), `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` and `GITHUB_WEBHOOK_SECRET`.
+4. Copy `apps/worker/.env.example` to `apps/worker/.env`, fill in `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`, then `pnpm --filter @orchestratr/worker build && pnpm --filter @orchestratr/worker start`. It needs Node 22+ and git 2.38+, and keeps one bare mirror per project in `WORKER_DATA_DIR`.
+5. In the project's Settings, click **Install the GitHub App** and give it access to the repo. Branch protection is switched on within a minute.
 
 `supabase/config.jsonc` is only for people who choose to run the optional local Docker stack (`npx supabase start`).
 
@@ -143,12 +176,12 @@ Other commands: `orx status`, `orx tasks`, `orx declare <glob>`, `orx progress <
 
 ## Preview the UI without a backend
 
-`pnpm dev`, then open http://localhost:3000/dev/p/blockstrike (also `/board` and `/settings`). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
+`pnpm dev`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions` and `/settings`). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
 
 ## Checks
 
 ```sh
-pnpm test        # core unit tests, database tests (PGlite), CLI tests (PGlite + real git)
+pnpm test        # core unit tests, database tests (PGlite), CLI and worker tests (PGlite + real git)
 pnpm typecheck
 pnpm build
 ```

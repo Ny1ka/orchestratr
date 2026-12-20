@@ -11,9 +11,11 @@ export interface ClaimRowProps {
   durationLabel: string;
   health: ClaimHealth;
   queueLabel?: string | null;
+  /** A bounced merge reads as a conflict; a queued or checking one as review. */
+  queueTone?: "review" | "conflict";
 }
 
-export function ClaimRow({ person, taskTitle, agent, branch, durationLabel, health, queueLabel }: ClaimRowProps) {
+export function ClaimRow({ person, taskTitle, agent, branch, durationLabel, health, queueLabel, queueTone = "review" }: ClaimRowProps) {
   return (
     <div className="orx-claim">
       <Avatar person={person} />
@@ -26,7 +28,11 @@ export function ClaimRow({ person, taskTitle, agent, branch, durationLabel, heal
           </span>
         </div>
       </div>
-      {queueLabel && (health === "clean" || health === "unknown") ? <span className="orx-pill orx-pill--review">{queueLabel}</span> : <SyncPill health={health} />}
+      {queueLabel && (queueTone === "conflict" || health === "clean" || health === "unknown") ? (
+        <span className={queueTone === "conflict" ? "orx-pill orx-pill--conflict" : "orx-pill orx-pill--review"}>{queueLabel}</span>
+      ) : (
+        <SyncPill health={health} />
+      )}
     </div>
   );
 }

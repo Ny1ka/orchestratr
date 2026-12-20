@@ -8,6 +8,10 @@ export interface ProjectRow {
   default_branch: string;
   template: string;
   current_version: string | null;
+  github_installation_id: number | null;
+  /** Branch protection on the default branch: on, unavailable (plan or permission), failed, or not yet tried. */
+  github_protection: "on" | "unavailable" | "failed" | null;
+  github_protection_note: string | null;
 }
 
 export interface UserRow {
@@ -69,10 +73,24 @@ export interface SyncReportRow {
   created_at: string;
 }
 
+export type MergeQueueState = "queued" | "rebasing" | "checking" | "merged" | "bounced" | "cancelled";
+
 export interface MergeQueueRow {
   claim_id: string;
   position: number;
-  state: string;
+  state: MergeQueueState;
+  updated_at: string;
+}
+
+export interface ReleaseRow {
+  id: string;
+  tag: string;
+  sha: string;
+  changelog_md: string;
+  previous_tag: string | null;
+  files_changed: number | null;
+  task_numbers: number[];
+  created_at: string;
 }
 
 export interface EventRow {

@@ -90,6 +90,7 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
                   durationLabel={claim.durationLabel}
                   health={claim.health}
                   queueLabel={claim.queueLabel}
+                  queueTone={claim.queueTone}
                 />
               ))
             ) : (

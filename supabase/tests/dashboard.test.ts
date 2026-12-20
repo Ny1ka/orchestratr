@@ -38,9 +38,12 @@ describe("seed", () => {
     const task = await db.query<{ number: number }>(`select number from public.tasks where id = $1`, [TASK_46]);
     expect(task.rows[0]!.number).toBe(46);
     const events = await db.query<{ count: number }>(`select count(*)::int as count from public.events`);
-    expect(events.rows[0]!.count).toBe(6);
-    const changelog = await db.query<{ changelog_md: string }>(`select changelog_md from public.releases where tag = 'v0.4.2'`);
-    expect(changelog.rows[0]!.changelog_md).toContain("\n- Team scores");
+    expect(events.rows[0]!.count).toBe(13);
+    const release = await db.query<{ changelog_md: string; previous_tag: string; task_numbers: number[] }>(
+      `select changelog_md, previous_tag, task_numbers from public.releases where tag = 'v0.4.2'`,
+    );
+    expect(release.rows[0]).toMatchObject({ previous_tag: "v0.4.1", task_numbers: [11, 12, 13] });
+    expect(release.rows[0]!.changelog_md).toContain("\n- Team scores (#12)");
   });
 });
 

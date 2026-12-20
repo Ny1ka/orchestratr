@@ -81,10 +81,10 @@ insert into public.sync_reports (project_id, claim_id, base_sha, result, details
 insert into public.merge_queue (project_id, claim_id, pr_number, position, state) values
   ('aaaaaaaa-0000-4000-8000-000000000001', 'eeeeeeee-0000-4000-8000-000000000039', 61, 1, 'queued');
 
-insert into public.releases (project_id, tag, sha, changelog_md, created_at) values
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.0', '1a2b3c4', E'- Round state machine\n- Team assignment', now() - interval '9 days'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.1', '5d6e7f8', E'- Damage and armor model\n- Ammo and reload', now() - interval '4 days'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.2', '9f2c1ab', E'- Kill feed\n- Team scores\n- Round timer', now() - interval '2 hours');
+insert into public.releases (project_id, tag, sha, changelog_md, previous_tag, files_changed, task_numbers, created_at) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.0', '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d', E'- Team assignment (#6)\n- Round state machine (#7)', null, 14, '{6,7}', now() - interval '9 days'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.1', '5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f80', E'- Damage and armor model (#9)\n- Ammo and reload (#10)', 'v0.4.0', 9, '{9,10}', now() - interval '4 days'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'v0.4.2', '9f2c1ab3d4e5f60718293a4b5c6d7e8f90a1b2c3', E'- Kill feed (#11)\n- Team scores (#12)\n- Round timer (#13)\n- 1 other commit', 'v0.4.1', 12, '{11,12,13}', now() - interval '2 hours');
 
 -- Demo invite: token "demo-invite-token-for-local-dev-only-000000" (local seed only, never in production).
 insert into public.invites (project_id, token_hash, role, expires_at, max_uses, created_by)
@@ -95,9 +95,16 @@ values ('aaaaaaaa-0000-4000-8000-000000000001', public.hash_invite_token('demo-i
 delete from public.events where project_id = 'aaaaaaaa-0000-4000-8000-000000000001';
 
 insert into public.events (project_id, actor_id, agent, type, payload_json, created_at) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'claude-code', 'merged', '{"task_number":6,"title":"Team assignment","pr_number":46}', now() - interval '10 days 4 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222', 'codex', 'merged', '{"task_number":7,"title":"Round state machine","pr_number":47}', now() - interval '9 days 6 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', '33333333-3333-4333-8333-333333333333', 'claude-code', 'merged', '{"task_number":9,"title":"Damage and armor model","pr_number":49}', now() - interval '6 days 2 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'claude-code', 'merged', '{"task_number":10,"title":"Ammo and reload","pr_number":50}', now() - interval '4 days 5 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222', 'codex', 'merged', '{"task_number":11,"title":"Kill feed","pr_number":51}', now() - interval '3 days 1 hour'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', '33333333-3333-4333-8333-333333333333', 'claude-code', 'merged', '{"task_number":12,"title":"Team scores","pr_number":52}', now() - interval '2 days 3 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'claude-code', 'merged', '{"task_number":13,"title":"Round timer","pr_number":53}', now() - interval '1 day 2 hours'),
   ('aaaaaaaa-0000-4000-8000-000000000001', '33333333-3333-4333-8333-333333333333', 'claude-code', 'claim_started', '{"task_number":39,"title":"Weapon recoil patterns","branch":"orx/39-recoil"}', now() - interval '65 minutes'),
   ('aaaaaaaa-0000-4000-8000-000000000001', null, null, 'release_created', '{"tag":"v0.4.2"}', now() - interval '2 hours'),
   ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'claude-code', 'claim_started', '{"task_number":42,"title":"Bomb plant and defuse timer","branch":"orx/42-bomb-timer"}', now() - interval '38 minutes'),
   ('aaaaaaaa-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222', 'codex', 'claim_started', '{"task_number":47,"title":"Round-end scoreboard UI","branch":"orx/47-scoreboard"}', now() - interval '12 minutes'),
   ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'claude-code', 'sync_overlap', '{"area":"Shared/Combat","files":2}', now() - interval '9 minutes'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222', 'codex', 'merged', '{"task_number":45,"branch":"orx/45-ammo-pickups"}', now() - interval '4 minutes');
+  ('aaaaaaaa-0000-4000-8000-000000000001', '22222222-2222-4222-8222-222222222222', 'codex', 'merged', '{"task_number":45,"title":"Ammo pickups","branch":"orx/45-ammo-pickups","pr_number":58}', now() - interval '4 minutes');

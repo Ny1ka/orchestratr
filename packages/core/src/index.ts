@@ -12,3 +12,5 @@ export * from "./sync";
 export * from "./templates";
 export * from "./time";
 export * from "./merging";
+export * from "./signing";
+export * from "./timeline";

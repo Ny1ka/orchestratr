@@ -1,5 +1,5 @@
 import type { TaskStatus } from "@orchestratr/core";
-import type { ProjectSnapshot, TaskRow } from "@/lib/types";
+import type { EventRow, ProjectSnapshot, ReleaseRow, TaskRow } from "@/lib/types";
 
 /** The seeded demo project as in-memory rows, for the development-only preview routes. */
 export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
@@ -60,6 +60,9 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
       default_branch: "main",
       template: "roblox",
       current_version: "v0.4.2",
+      github_installation_id: 1,
+      github_protection: "on",
+      github_protection_note: null,
     },
     members: [
       { role: "owner", joined_at: ago(60 * 24 * 30), user: users.nia },
@@ -94,7 +97,7 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
       },
       { claim_id: "c-47", result: "clean", details_json: {}, created_at: ago(5) },
     ],
-    mergeQueue: [{ claim_id: "c-39", position: 1, state: "queued" }],
+    mergeQueue: [{ claim_id: "c-39", position: 1, state: "queued", updated_at: ago(6) }],
     events: [
       { id: 6, type: "merged", actor_id: users.aidan.id, payload_json: { task_number: 45, branch: "orx/45-ammo-pickups" }, created_at: ago(4) },
       { id: 5, type: "sync_overlap", actor_id: users.nia.id, payload_json: { area: "Shared/Combat", files: 2 }, created_at: ago(9) },
@@ -104,4 +107,66 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
       { id: 1, type: "release_created", actor_id: null, payload_json: { tag: "v0.4.2" }, created_at: ago(120) },
     ],
   };
+}
+
+const DEMO_HOUR = 60;
+const DEMO_DAY = 24 * DEMO_HOUR;
+
+/** Releases matching the seed, newest first. */
+export function demoReleases(now: Date = new Date()): ReleaseRow[] {
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  return [
+    {
+      id: "r-3",
+      tag: "v0.4.2",
+      sha: "9f2c1ab3d4e5f60718293a4b5c6d7e8f90a1b2c3",
+      changelog_md: "- Kill feed (#11)\n- Team scores (#12)\n- Round timer (#13)\n- 1 other commit",
+      previous_tag: "v0.4.1",
+      files_changed: 12,
+      task_numbers: [11, 12, 13],
+      created_at: ago(2 * DEMO_HOUR),
+    },
+    {
+      id: "r-2",
+      tag: "v0.4.1",
+      sha: "5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f80",
+      changelog_md: "- Damage and armor model (#9)\n- Ammo and reload (#10)",
+      previous_tag: "v0.4.0",
+      files_changed: 9,
+      task_numbers: [9, 10],
+      created_at: ago(4 * DEMO_DAY),
+    },
+    {
+      id: "r-1",
+      tag: "v0.4.0",
+      sha: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+      changelog_md: "- Team assignment (#6)\n- Round state machine (#7)",
+      previous_tag: null,
+      files_changed: 14,
+      task_numbers: [6, 7],
+      created_at: ago(9 * DEMO_DAY),
+    },
+  ];
+}
+
+/** Merged events matching the seed, newest first. */
+export function demoMergeEvents(now: Date = new Date()): EventRow[] {
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  const merges: [string, number, string, number][] = [
+    ["u-aidan", 45, "Ammo pickups", 4],
+    ["u-nia", 13, "Round timer", DEMO_DAY + 2 * DEMO_HOUR],
+    ["u-noor", 12, "Team scores", 2 * DEMO_DAY + 3 * DEMO_HOUR],
+    ["u-aidan", 11, "Kill feed", 3 * DEMO_DAY + DEMO_HOUR],
+    ["u-nia", 10, "Ammo and reload", 4 * DEMO_DAY + 5 * DEMO_HOUR],
+    ["u-noor", 9, "Damage and armor model", 6 * DEMO_DAY + 2 * DEMO_HOUR],
+    ["u-aidan", 7, "Round state machine", 9 * DEMO_DAY + 6 * DEMO_HOUR],
+    ["u-nia", 6, "Team assignment", 10 * DEMO_DAY + 4 * DEMO_HOUR],
+  ];
+  return merges.map(([actor, number, title, minutes], index) => ({
+    id: 100 - index,
+    type: "merged",
+    actor_id: actor,
+    payload_json: { task_number: number, title, pr_number: 40 + number },
+    created_at: ago(minutes),
+  }));
 }

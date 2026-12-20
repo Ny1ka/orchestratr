@@ -17,7 +17,7 @@ import {
   type TaskStatus,
 } from "@orchestratr/core";
 import { formatCalendarDate, isPastCalendarDate } from "@/lib/format";
-import type { ClaimRow, ProjectRow, ProjectSnapshot, SyncReportRow } from "@/lib/types";
+import type { ClaimRow, MergeQueueRow, ProjectRow, ProjectSnapshot, SyncReportRow } from "@/lib/types";
 
 export interface PersonView {
   id: string;
@@ -48,6 +48,7 @@ export interface ClaimView {
   durationLabel: string;
   health: ClaimHealth;
   queueLabel: string | null;
+  queueTone: "review" | "conflict";
 }
 
 export interface ActivityView {
@@ -145,6 +146,30 @@ function buildPeople(snapshot: ProjectSnapshot, now: Date): Map<string, PersonVi
   );
 }
 
+function latestQueueEntryByClaim(entries: readonly MergeQueueRow[]): Map<string, MergeQueueRow> {
+  const latest = new Map<string, MergeQueueRow>();
+  for (const entry of entries) {
+    const seen = latest.get(entry.claim_id);
+    if (!seen || entry.updated_at > seen.updated_at) latest.set(entry.claim_id, entry);
+  }
+  return latest;
+}
+
+/** What a claim row says about its place in the merge queue. A bounce stays until the claim is queued again. */
+export function queueLabelFor(entry: MergeQueueRow | undefined): { queueLabel: string | null; queueTone: "review" | "conflict" } {
+  switch (entry?.state) {
+    case "queued":
+      return { queueLabel: `Queue #${entry.position}`, queueTone: "review" };
+    case "rebasing":
+    case "checking":
+      return { queueLabel: "Checks running", queueTone: "review" };
+    case "bounced":
+      return { queueLabel: "Bounced", queueTone: "conflict" };
+    default:
+      return { queueLabel: null, queueTone: "review" };
+  }
+}
+
 function unknownPerson(userId: string): PersonView {
   return { id: userId, displayName: "Former member", avatarUrl: null, live: false, detail: "Former member" };
 }
@@ -154,7 +179,7 @@ export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | nu
   const people = buildPeople(snapshot, now);
   const reports = latestReportsByClaim(snapshot.syncReports);
   const taskById = new Map(tasks.map((task) => [task.id, task]));
-  const queueByClaim = new Map(snapshot.mergeQueue.filter((entry) => entry.state === "queued").map((entry) => [entry.claim_id, entry]));
+  const queueByClaim = latestQueueEntryByClaim(snapshot.mergeQueue);
 
   const statusesByPhase = new Map<string, TaskStatus[]>();
   for (const task of tasks) {
@@ -189,7 +214,7 @@ export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | nu
       startedAt: new Date(claim.started_at),
       durationLabel: formatDuration(now.getTime() - new Date(claim.started_at).getTime()),
       health: healthOf(claim, reports, now),
-      queueLabel: queueByClaim.has(claim.id) ? `Queue #${queueByClaim.get(claim.id)!.position}` : null,
+      ...queueLabelFor(queueByClaim.get(claim.id)),
     })),
   ).map(({ startedAt: _startedAt, ...claim }) => claim);
 

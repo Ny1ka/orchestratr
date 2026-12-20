@@ -14,8 +14,8 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "Home", segment: "", icon: House, available: true },
   { label: "Board", segment: "board", icon: SquareKanban, available: true },
-  { label: "Timeline", segment: "timeline", icon: ChartGantt, available: false },
-  { label: "Versions", segment: "versions", icon: Tag, available: false },
+  { label: "Timeline", segment: "timeline", icon: ChartGantt, available: true },
+  { label: "Versions", segment: "versions", icon: Tag, available: true },
   { label: "People", segment: "people", icon: Users, available: false },
   { label: "Settings", segment: "settings", icon: Settings, available: true },
 ];

@@ -12,10 +12,14 @@ import type {
   PhaseRow,
   ProjectRow,
   ProjectSnapshot,
+  ReleaseRow,
   SyncReportRow,
   TaskRow,
   UserRow,
 } from "@/lib/types";
+
+const PROJECT_COLUMNS =
+  "id, name, slug, repo_full_name, default_branch, template, current_version, github_installation_id, github_protection, github_protection_note";
 
 export const getCurrentUser = cache(async (): Promise<UserRow | null> => {
   const supabase = await createClient();
@@ -46,7 +50,7 @@ export const getMyProjects = cache(async (): Promise<ProjectRow[]> => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("projects")
-    .select("id, name, slug, repo_full_name, default_branch, template, current_version, memberships!inner(user_id)")
+    .select(`${PROJECT_COLUMNS}, memberships!inner(user_id)`)
     .eq("memberships.user_id", user.id)
     .order("name");
   if (error) throw error;
@@ -57,7 +61,7 @@ export const getProjectBySlug = cache(async (slug: string): Promise<ProjectRow> 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("projects")
-    .select("id, name, slug, repo_full_name, default_branch, template, current_version")
+    .select(PROJECT_COLUMNS)
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw error;
@@ -101,7 +105,11 @@ export const getProjectSnapshot = cache(async (slug: string): Promise<ProjectSna
       .select("id, task_id, user_id, agent, branch, started_at, last_heartbeat")
       .eq("project_id", project.id)
       .eq("state", "active"),
-    supabase.from("merge_queue").select("claim_id, position, state").eq("project_id", project.id).eq("state", "queued"),
+    supabase
+      .from("merge_queue")
+      .select("claim_id, position, state, updated_at")
+      .eq("project_id", project.id)
+      .in("state", ["queued", "rebasing", "checking", "bounced"]),
     supabase
       .from("events")
       .select("id, type, actor_id, payload_json, created_at")
@@ -150,4 +158,31 @@ export async function getInvites(projectId: string): Promise<InviteRow[]> {
     .order("created_at", { ascending: false });
   if (error) throw error;
   return (data ?? []) as InviteRow[];
+}
+
+export const getReleases = cache(async (projectId: string): Promise<ReleaseRow[]> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("releases")
+    .select("id, tag, sha, changelog_md, previous_tag, files_changed, task_numbers, created_at")
+    .eq("project_id", projectId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as ReleaseRow[];
+});
+
+const MERGE_EVENT_LIMIT = 300;
+
+/** Merges for the timeline, newest first. The snapshot's event list is too short to cover months. */
+export async function getMergeEvents(projectId: string): Promise<EventRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select("id, type, actor_id, payload_json, created_at")
+    .eq("project_id", projectId)
+    .eq("type", "merged")
+    .order("created_at", { ascending: false })
+    .limit(MERGE_EVENT_LIMIT);
+  if (error) throw error;
+  return (data ?? []) as EventRow[];
 }
