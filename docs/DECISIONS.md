@@ -20,3 +20,7 @@ Choices the spec left open, one line of reasoning each. Newest at the bottom.
 - **Supabase config is `config.jsonc`**, the format the current CLI writes.
 - **Board, Timeline, Versions and People show in the rail but are disabled** until their milestones. The design system says disabled actions stay visible with a reason.
 - **Overall progress counts only phase-assigned tasks**, per the spec's weighted-average rule. Tasks without a phase still appear in the task totals.
+- **Events are written only by the database** (RPCs, triggers) or the service role. Clients cannot insert them, so nobody can fake a "merged" line in the feed. M1+ state changes log their events through triggers.
+- **A project always keeps one owner.** A trigger blocks removing or demoting the last owner. Deleting the whole project still works. Side effect: an account that is the sole owner of a project can't be deleted until ownership moves.
+- **Column-level update grants:** people can change only their `display_name`, never their `github_login`. Memberships can change only `role`.
+- **Sign-out checks the `Origin` header** so another site can't sign people out with a hidden form.

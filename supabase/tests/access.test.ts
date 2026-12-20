@@ -241,24 +241,57 @@ describe("claims", () => {
 });
 
 describe("events", () => {
-  it("lets a builder append events only as themselves", async () => {
-    await asUser(db, BUILDER, async () => {
-      expect(
-        await rejects(db.query(`insert into public.events (project_id, actor_id, type) values ($1, $2, 'task_moved')`, [PROJECT, OWNER])),
-      ).toMatch(/row-level security/);
-      const inserted = await db.query(`insert into public.events (project_id, actor_id, type) values ($1, $2, 'task_moved') returning id`, [
-        PROJECT,
-        BUILDER,
-      ]);
-      expect(inserted.rows).toHaveLength(1);
+  it("cannot be written by any client, so the feed cannot be spoofed", async () => {
+    for (const userId of [OWNER, BUILDER, VIEWER]) {
+      await asUser(db, userId, async () => {
+        expect(
+          await rejects(db.query(`insert into public.events (project_id, actor_id, type) values ($1, $2, 'merged')`, [PROJECT, userId])),
+        ).toMatch(/permission denied/);
+      });
+    }
+  });
+
+  it("logs invite creation through a trigger", async () => {
+    await asUser(db, OWNER, () =>
+      db.query(
+        `insert into public.invites (project_id, token_hash, role, expires_at, created_by) values ($1, repeat('f', 64), 'builder', now() + interval '1 day', $2)`,
+        [PROJECT, OWNER],
+      ),
+    );
+    const events = await db.query<{ actor_id: string }>(`select actor_id from public.events where type = 'invite_created' and actor_id is not null`);
+    expect(events.rows).toEqual([{ actor_id: OWNER }]);
+  });
+});
+
+describe("ownership and identity", () => {
+  it("keeps at least one owner", async () => {
+    await asUser(db, OWNER, async () => {
+      expect(await rejects(db.query(`update public.memberships set role = 'builder' where user_id = $1`, [OWNER]))).toMatch(/at least one owner/);
+      expect(await rejects(db.query(`delete from public.memberships where user_id = $1`, [OWNER]))).toMatch(/at least one owner/);
+      await db.query(`update public.memberships set role = 'owner' where user_id = $1`, [BUILDER]);
+      const demoted = await db.query(`update public.memberships set role = 'builder' where user_id = $1 returning user_id`, [OWNER]);
+      expect(demoted.rows).toHaveLength(1);
     });
   });
 
-  it("blocks viewers from appending events", async () => {
-    await asUser(db, VIEWER, async () => {
+  it("still lets a whole project be deleted", async () => {
+    await asUser(db, OWNER, () => db.query(`delete from public.projects where id = $1`, [PROJECT]));
+    expect((await db.query(`select 1 from public.memberships where project_id = $1`, [PROJECT])).rows).toHaveLength(0);
+  });
+
+  it("lets people rename themselves but not change their GitHub login", async () => {
+    await asUser(db, BUILDER, async () => {
+      const renamed = await db.query(`update public.users set display_name = 'Aidan K.' where id = $1 returning id`, [BUILDER]);
+      expect(renamed.rows).toHaveLength(1);
+      expect(await rejects(db.query(`update public.users set github_login = 'nia-w' where id = $1`, [BUILDER]))).toMatch(/permission denied/);
+    });
+  });
+
+  it("does not let an owner move a membership to another user", async () => {
+    await asUser(db, OWNER, async () => {
       expect(
-        await rejects(db.query(`insert into public.events (project_id, actor_id, type) values ($1, $2, 'task_moved')`, [PROJECT, VIEWER])),
-      ).toMatch(/row-level security/);
+        await rejects(db.query(`update public.memberships set user_id = $1 where user_id = $2`, [STRANGER, VIEWER])),
+      ).toMatch(/permission denied/);
     });
   });
 });

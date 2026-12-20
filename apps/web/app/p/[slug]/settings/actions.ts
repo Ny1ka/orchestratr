@@ -46,14 +46,6 @@ export async function createInvite(projectId: string, slug: string, _previous: C
   });
   if (error) return { link: null, error: "Only owners can create invite links." };
 
-  await supabase.from("events").insert({
-    project_id: projectId,
-    actor_id: user.id,
-    agent: "human",
-    type: "invite_created",
-    payload_json: { role, expires_in_days: expiresInDays },
-  });
-
   revalidatePath(`/p/${slug}/settings`);
   return { link: `${await siteOrigin()}${invitePath(token)}`, error: null };
 }
