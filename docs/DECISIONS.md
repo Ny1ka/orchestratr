@@ -1,0 +1,22 @@
+# Decisions
+
+Choices the spec left open, one line of reasoning each. Newest at the bottom.
+
+## M0
+
+- **The master prompt stays out of git.** The owner asked to keep it local; `.gitignore` excludes it and the design-system zip.
+- **`project_id` on claim-scoped tables** (`claims`, `leases`, `sync_reports`, `contract_changes`, `merge_queue`). RLS and realtime filters need it, and composite foreign keys `(project_id, claim_id)` stop rows from pointing across projects.
+- **`tasks.number` and `projects.next_task_number`.** Branch names need a short human id (`orx/42-bomb-timer`); UUIDs are too long.
+- **`invites.revoked_at` and `invites.created_by`.** Owners need to turn off a leaked link without deleting its history.
+- **Invite tokens are hashed in the database with `sha256()`.** `accept_invite` takes the raw token and hashes it itself, so a leaked hash alone cannot be redeemed. `packages/core` hashes the same way when creating the row.
+- **Project creation and invite acceptance are `security definer` RPCs.** Each touches several tables atomically, and there are no insert policies on `projects` or `memberships`, so these RPCs are the only way in.
+- **Phases and areas are edited by owners; tasks by builders and owners.** Phases and areas shape the whole project; tasks are day-to-day work.
+- **The merge queue and releases have no client write policies.** The M3 worker writes them with the service role.
+- **Explicit grants** to `authenticated` and none to `anon` (except `get_invite_preview`), instead of relying on platform defaults.
+- **Tailwind 4 uses `@theme inline reference`** with every default namespace cleared, so utilities resolve only to design-system tokens and no theme variables are emitted.
+- **Fonts load through `next/font`** (self-hosted Geist and Geist Mono) instead of the design system's Google Fonts `@import`; the token stacks are re-pointed at the `next/font` variables.
+- **Theme is a cookie** (`orx-theme`) read on the server, so the page never flashes the wrong theme.
+- **Database tests use PGlite** with a stub `auth` schema, so migrations and RLS run in CI without Docker.
+- **Supabase config is `config.jsonc`**, the format the current CLI writes.
+- **Board, Timeline, Versions and People show in the rail but are disabled** until their milestones. The design system says disabled actions stay visible with a reason.
+- **Overall progress counts only phase-assigned tasks**, per the spec's weighted-average rule. Tasks without a phase still appear in the task totals.

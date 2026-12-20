@@ -1,0 +1,17 @@
+{
+  "name": "orchestratr",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": { "orx": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@orchestratr/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "typescript": "^7.1.2"
+  }
+}
