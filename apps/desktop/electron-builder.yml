@@ -40,6 +40,8 @@ nsis:
   oneClick: true
   perMachine: false
 linux:
+  # The package name (@orchestratr/desktop) isn't a usable file name on Linux.
+  executableName: orchestratr
   artifactName: Orchestratr-linux.${ext}
   category: Development
   target: [AppImage]
