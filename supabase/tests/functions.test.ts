@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { signWebhookBody } from "../../packages/core/src/signing.ts";
 import { PROJECT_CONFIG_PATH, RULES_BLOCK_START } from "../../packages/core/src/index.ts";
-import { handleGitHubLink, type LinkDeps, type LinkProject } from "../functions/_shared/github-link.ts";
+import { handleGitHubLink, type LinkDeps, type LinkProject, type ReachableInstallation, type SharedRepo } from "../functions/_shared/github-link.ts";
 import { handleGitHubWebhook, MAX_BODY_BYTES } from "../functions/_shared/github-webhook.ts";
 
 const FUNCTION_URL = "https://ref.supabase.co/functions/v1/github-link";
@@ -76,16 +76,23 @@ class FakeRepo {
 }
 
 /**
- * A fake backend: one project owned by u-owner (GitHub id 1001) and a builder u-ben; GitHub with installation 77 (on
- * Ny1ka) reaching Ny1ka/skyrun and Ny1ka/website.
+ * A fake backend: one project owned by u-owner (GitHub id 1001, login Ny1ka) and a builder u-ben; GitHub with
+ * installation 77 (on Ny1ka) reaching Ny1ka/skyrun and Ny1ka/website, and installation 55 (on Sam, someone else) where
+ * Ny1ka can push to Sam/coop-game and only read Sam/notes.
  */
-function setup(overrides: Partial<LinkDeps> = {}, github: { userId?: number; userInstallations?: number[]; repo?: FakeRepo } = {}) {
-  const saved: [number, string, string][] = [];
-  const installations = new Map<string, number[]>([["u-owner", []]]);
-  const connected: [string, string, string, number][] = [];
+function setup(
+  overrides: Partial<LinkDeps> = {},
+  github: { userId?: number; userInstallations?: number[]; repo?: FakeRepo; samRepo?: FakeRepo; samPermission?: { permission: string; role_name: string } } = {},
+) {
+  const saved: [string, ReachableInstallation[]][] = [];
+  const installations = new Map<string, { id: number; owned: boolean }[]>([["u-owner", []]]);
+  const shared = new Map<string, (SharedRepo & { installationId: number })[]>();
+  const connected: [string, string, string, number, boolean][] = [];
   const setups: [string, boolean, string | null][] = [];
   const forgotten: number[] = [];
   const repo = github.repo ?? new FakeRepo({ "README.md": "# Skyrun\n" });
+  const samRepo = github.samRepo ?? new FakeRepo({ "README.md": "# Co-op\n" });
+  const accounts: Record<number, { login: string; id: number }> = { 77: { login: "Ny1ka", id: 1001 }, 55: { login: "Sam", id: 3003 }, 99: { login: "Ny1ka", id: 1001 } };
   const deps: LinkDeps = {
     config: { appSlug: "orchestratr-app", appId: "123", privateKey, clientId: "Iv1.abc", clientSecret: "shh", functionUrl: FUNCTION_URL, supabaseUrl: "https://ref.supabase.co" },
     now: () => 1_000_000,
@@ -95,18 +102,20 @@ function setup(overrides: Partial<LinkDeps> = {}, github: { userId?: number; use
       project: async (id) => (id === PROJECT.id ? PROJECT : null),
       role: async (projectId, userId) => (projectId === PROJECT.id ? ({ "u-owner": "owner", "u-ben": "builder" }[userId] ?? null) : null),
       githubIdOf: async (userId) => ({ "u-owner": "1001", "u-ben": "2002" })[userId] ?? null,
-      saveInstallation: async (installationId, userId, account) => {
-        saved.push([installationId, userId, account]);
-        installations.set(userId, [...(installations.get(userId) ?? []), installationId]);
+      saveAccess: async (userId, reachable) => {
+        saved.push([userId, reachable]);
+        installations.set(userId, reachable.map((installation) => ({ id: installation.id, owned: installation.owned })));
+        shared.set(userId, reachable.flatMap((installation) => installation.repos.map((entry) => ({ ...entry, installationId: installation.id }))));
         return true;
       },
       installationsOf: async (userId) => installations.get(userId) ?? [],
+      sharedRepos: async (userId) => shared.get(userId) ?? [],
       forgetInstallation: async (installationId) => {
         forgotten.push(installationId);
-        for (const [user, ids] of installations) installations.set(user, ids.filter((id) => id !== installationId));
+        for (const [user, ids] of installations) installations.set(user, ids.filter((entry) => entry.id !== installationId));
       },
-      connect: async (projectId, repoName, branch, installationId) => {
-        connected.push([projectId, repoName, branch, installationId]);
+      connect: async (projectId, repoName, branch, installationId, admin) => {
+        connected.push([projectId, repoName, branch, installationId, admin]);
         return true;
       },
       recordSetup: async (projectId, done, note) => {
@@ -124,13 +133,25 @@ function setup(overrides: Partial<LinkDeps> = {}, github: { userId?: number; use
       if (url === "https://api.github.com/user") return Response.json({ id: github.userId ?? 1001 });
       if (url.startsWith("https://api.github.com/user/installations?")) {
         expect(auth).toBe("Bearer user-token");
-        return Response.json({ installations: (github.userInstallations ?? [77]).map((id) => ({ id, account: { login: "Ny1ka" } })) });
+        return Response.json({ installations: (github.userInstallations ?? [77, 55]).map((id) => ({ id, account: accounts[id] ?? { login: "x", id: 1 } })) });
+      }
+      if (url.startsWith("https://api.github.com/user/installations/55/repositories?")) {
+        expect(auth).toBe("Bearer user-token");
+        return Response.json({ repositories: [
+          { full_name: "Sam/coop-game", default_branch: "main", private: true, permissions: { admin: false, push: true, pull: true } },
+          { full_name: "Sam/notes", default_branch: "main", private: true, permissions: { admin: false, push: false, pull: true } },
+        ] });
+      }
+      if (url === "https://api.github.com/user/1001") return Response.json({ login: "Ny1ka" });
+      if (url === "https://api.github.com/repos/Sam/coop-game/collaborators/Ny1ka/permission") {
+        expect(auth).toBe("Bearer inst-55");
+        return Response.json(github.samPermission ?? { permission: "write", role_name: "write" });
       }
       const minted = /^https:\/\/api\.github\.com\/app\/installations\/(\d+)\/access_tokens$/.exec(url);
       if (minted) {
         // Signed as the App: a three-part RS256 JWT.
         expect(auth).toMatch(/^Bearer eyJ[^.]+\.[^.]+\.[^.]+$/);
-        return minted[1] === "77" ? Response.json({ token: "inst-77" }, { status: 201 }) : new Response("gone", { status: 404 });
+        return minted[1] === "77" || minted[1] === "55" ? Response.json({ token: `inst-${minted[1]}` }, { status: 201 }) : new Response("gone", { status: 404 });
       }
       if (url.startsWith("https://api.github.com/installation/repositories")) {
         expect(auth).toBe("Bearer inst-77");
@@ -140,17 +161,18 @@ function setup(overrides: Partial<LinkDeps> = {}, github: { userId?: number; use
           { full_name: "Ny1ka/old", default_branch: "main", private: false, archived: true },
         ] });
       }
-      const repoCall = /^https:\/\/api\.github\.com\/repos\/Ny1ka\/skyrun(\/.*)$/.exec(url);
+      const repoCall = /^https:\/\/api\.github\.com\/repos\/(Ny1ka\/skyrun|Sam\/coop-game)(\/.*)$/.exec(url);
       if (repoCall) {
-        expect(auth).toBe("Bearer inst-77");
-        const result = repo.handle(init?.method ?? "GET", repoCall[1]!, init?.body ? JSON.parse(String(init.body)) : undefined);
+        const sam = repoCall[1] === "Sam/coop-game";
+        expect(auth).toBe(sam ? "Bearer inst-55" : "Bearer inst-77");
+        const result = (sam ? samRepo : repo).handle(init?.method ?? "GET", repoCall[2]!, init?.body ? JSON.parse(String(init.body)) : undefined);
         return Response.json(result.body, { status: result.status });
       }
       return new Response("not found", { status: 404 });
     }) as typeof fetch,
     ...overrides,
   };
-  return { deps, saved, installations, connected, setups, forgotten, repo };
+  return { deps, saved, installations, connected, setups, forgotten, repo, samRepo };
 }
 
 async function post(deps: LinkDeps, route: string, jwt: string | null, body: unknown = {}) {
@@ -180,7 +202,15 @@ describe("github-link: connecting GitHub", () => {
     expect(authorize.origin + authorize.pathname).toBe("https://github.com/login/oauth/authorize");
     expect(authorize.searchParams.get("client_id")).toBe("Iv1.abc");
     expect(location).toBe("orchestratr://new?github=connected");
-    expect(saved).toEqual([[77, "u-owner", "Ny1ka"]]);
+    expect(saved).toEqual([
+      [
+        "u-owner",
+        [
+          { id: 77, account: "Ny1ka", owned: true, repos: [] },
+          { id: 55, account: "Sam", owned: false, repos: [{ fullName: "Sam/coop-game", defaultBranch: "main", private: true, admin: false }] },
+        ],
+      ],
+    ]);
   });
 
   it("returns to the project's setup page when connecting started there, and only for its owner", async () => {
@@ -226,11 +256,12 @@ describe("github-link: connecting GitHub", () => {
 describe("github-link: picking a repo", () => {
   it("lists the repos the person's installations reach, sorted, without archived ones", async () => {
     const { deps } = setup();
-    expect((await post(deps, "repos", "owner-jwt")).body).toEqual({ configured: true, repos: [] });
+    expect((await post(deps, "repos", "owner-jwt")).body).toEqual({ configured: true, appSlug: "orchestratr-app", repos: [] });
     await connectFlow(deps);
     expect((await post(deps, "repos", "owner-jwt")).body.repos).toEqual([
-      { fullName: "Ny1ka/skyrun", defaultBranch: "main", private: true, installationId: 77 },
-      { fullName: "Ny1ka/website", defaultBranch: "main", private: false, installationId: 77 },
+      { fullName: "Ny1ka/skyrun", defaultBranch: "main", private: true, installationId: 77, shared: false },
+      { fullName: "Ny1ka/website", defaultBranch: "main", private: false, installationId: 77, shared: false },
+      { fullName: "Sam/coop-game", defaultBranch: "main", private: true, installationId: 55, shared: true },
     ]);
     expect((await post(deps, "repos", null)).status).toBe(401);
     expect((await post(setup({ config: null }).deps, "repos", "owner-jwt")).body).toEqual({ configured: false, repos: [] });
@@ -238,7 +269,10 @@ describe("github-link: picking a repo", () => {
 
   it("forgets an installation GitHub says is gone", async () => {
     const { deps, installations, forgotten } = setup();
-    installations.set("u-owner", [77, 88]);
+    installations.set("u-owner", [
+      { id: 77, owned: true },
+      { id: 88, owned: true },
+    ]);
     expect((await post(deps, "repos", "owner-jwt")).body.repos).toHaveLength(2);
     expect(forgotten).toEqual([88]);
   });
@@ -252,7 +286,7 @@ describe("github-link: connecting a repo to a project", () => {
     const { deps, connected, setups, repo } = setup();
     await connectFlow(deps);
     expect((await connect(deps)).body).toEqual({ result: "connected", repo: "Ny1ka/skyrun", setup: "committed" });
-    expect(connected).toEqual([["p1", "Ny1ka/skyrun", "main", 77]]);
+    expect(connected).toEqual([["p1", "Ny1ka/skyrun", "main", 77, true]]);
     expect(setups).toEqual([["p1", true, null]]);
     expect(repo.commits).toHaveLength(2);
     const files = repo.head!.files;
@@ -310,6 +344,65 @@ describe("github-link: connecting a repo to a project", () => {
     const { deps } = setup();
     expect((await handleGitHubLink(new Request(`${FUNCTION_URL}/elsewhere`), deps)).status).toBe(404);
     expect((await handleGitHubLink(new Request(`${FUNCTION_URL}/setup`), setup({ config: null }).deps)).status).toBe(503);
+  });
+});
+
+describe("github-link: repositories shared with a collaborator", () => {
+  const connectSam = (deps: LinkDeps) => post(deps, "connect", "owner-jwt", { projectId: "p1", repo: "Sam/coop-game", publishableKey: KEY });
+
+  /** Refresh without installing anything: /discover goes straight to GitHub's authorize page. */
+  async function discoverFlow(deps: LinkDeps, body: Record<string, unknown> = {}) {
+    const started = await post(deps, "discover", "owner-jwt", body);
+    const authorize = new URL(String(started.body.url));
+    const response = await handleGitHubLink(new Request(`${FUNCTION_URL}/callback?code=good-code&state=${authorize.searchParams.get("state")}`), deps);
+    return { authorize, location: response.headers.get("location") };
+  }
+
+  it("finds what's shared without installing anything, keeping only repos the person can push to", async () => {
+    const { deps, saved } = setup();
+    const { authorize, location } = await discoverFlow(deps, { projectId: "p1" });
+    expect(authorize.origin + authorize.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(location).toBe("orchestratr://p/skyrun/setup?github=connected");
+    expect(saved[0]![1].find((installation) => installation.id === 55)!.repos.map((repo) => repo.fullName)).toEqual(["Sam/coop-game"]);
+    const names = ((await post(deps, "repos", "owner-jwt")).body.repos as { fullName: string }[]).map((repo) => repo.fullName);
+    expect(names).toContain("Sam/coop-game");
+    expect(names).not.toContain("Sam/notes");
+    expect((await post(deps, "discover", null)).status).toBe(401);
+  });
+
+  it("links a shared repo after checking write access live, and leaves branch protection to its admin", async () => {
+    const { deps, connected, samRepo } = setup();
+    await discoverFlow(deps);
+    expect((await connectSam(deps)).body).toEqual({ result: "connected", repo: "Sam/coop-game", setup: "committed" });
+    expect(connected).toEqual([["p1", "Sam/coop-game", "main", 55, false]]);
+    expect(samRepo.head!.files.has("CLAUDE.md")).toBe(true);
+  });
+
+  it("refuses a shared repo once the person can only read it", async () => {
+    const { deps, connected, samRepo } = setup({}, { samPermission: { permission: "read", role_name: "triage" } });
+    await discoverFlow(deps);
+    expect((await connectSam(deps)).body.result).toBe("no-access");
+    expect(connected).toEqual([]);
+    expect(samRepo.commits).toHaveLength(1);
+  });
+
+  it("treats an admin collaborator as able to protect the branch", async () => {
+    const { deps, connected } = setup({}, { samPermission: { permission: "admin", role_name: "admin" } });
+    await discoverFlow(deps);
+    await connectSam(deps);
+    expect(connected[0]![4]).toBe(true);
+  });
+
+  it("goes back to account settings when the person started there", async () => {
+    const { deps } = setup();
+    expect((await discoverFlow(deps, { from: "settings" })).location).toBe("orchestratr://settings?github=connected");
+  });
+
+  it("thanks an owner who installed from a link someone sent", async () => {
+    const { deps } = setup();
+    const response = await handleGitHubLink(new Request(`${FUNCTION_URL}/setup?installation_id=55&setup_action=install`), deps);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toMatch(/Find repositories shared with me/);
   });
 });
 

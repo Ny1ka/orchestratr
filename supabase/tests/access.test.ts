@@ -274,8 +274,8 @@ describe("ownership and identity", () => {
     });
   });
 
-  it("still lets a whole project be deleted", async () => {
-    await asUser(db, OWNER, () => db.query(`delete from public.projects where id = $1`, [PROJECT]));
+  it("deletes a whole project's rows when it's removed for good", async () => {
+    await db.query(`delete from public.projects where id = $1`, [PROJECT]);
     expect((await db.query(`select 1 from public.memberships where project_id = $1`, [PROJECT])).rows).toHaveLength(0);
   });
 

@@ -14,3 +14,7 @@ export async function toggleTheme(): Promise<void> {
     sameSite: "lax",
   });
 }
+
+export async function setTheme(theme: "dark" | "light"): Promise<void> {
+  (await cookies()).set(THEME_COOKIE, theme, { path: "/", maxAge: ONE_YEAR_SECONDS, sameSite: "lax" });
+}

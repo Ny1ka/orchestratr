@@ -57,6 +57,7 @@ describe("orchestratr:// links", () => {
     expect(deepLinkPath("orchestratr://p/blockstrike/setup?github=no-access")).toBe("/p/blockstrike/setup?github=no-access");
     expect(deepLinkPath("orchestratr://new?github=connected")).toBe("/new?github=connected");
     expect(deepLinkPath("orchestratr://new")).toBe("/new");
+    expect(deepLinkPath("orchestratr://settings?github=connected")).toBe("/settings?github=connected");
     expect(deepLinkPath("orchestratr://p/blockstrike/settings?github=<script>")).toBe("/p/blockstrike/settings");
   });
 

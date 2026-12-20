@@ -277,3 +277,12 @@ a { color: inherit; }
 .repo-picker__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-mono); }
 .repo-picker__more { padding: 0; border: 0; background: none; color: var(--text-muted); font: 400 12px/16px var(--font-sans); text-decoration: underline; cursor: pointer; text-align: left; }
 .repo-picker__more:hover { color: var(--text); }
+
+/* Deleting a project: a red-edged notice on every page while the team decides, and danger buttons */
+.orx-btn--danger { border-color: var(--danger); color: var(--danger); background: none; }
+.orx-btn--danger:hover { background: var(--danger-soft); }
+.deletion-banner { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); margin-bottom: var(--space-5); border-color: var(--danger); box-shadow: inset 3px 0 0 var(--danger); }
+.deletion-voters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.settings-section { display: flex; flex-direction: column; gap: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-6); }
+.settings-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.settings-row:last-child { border-bottom: 0; }

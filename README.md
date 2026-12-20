@@ -132,6 +132,10 @@ Each collaborator with their role, whether they're live, the task they hold (wit
 
 Owners connect GitHub (install the Orchestratr GitHub App and see whether branch protection is on) and shape the project. Phases can be renamed, reordered, given target dates and weighted; the share column shows each phase's share of overall progress. File areas are sets of paths, and an exclusive area lets only one claim in at a time. **New Studio asset** adds an exclusive `Assets/<Name>` area for one exported model. On a live project, Settings also holds the project details (name, default branch), a way to connect a different repository, and invite links with a role and an expiry. Settings and the setup guide live in the project menu, next to the project's name.
 
+**Collaborators** can use a repository someone else owns. GitHub only lets a repository's owner install the App, so a collaborator copies a short message from the repository picker and sends it to the owner (who doesn't need an Orchestratr account). Once it's installed, **Find repositories shared with me** lists every repository the collaborator can push to. Orchestratr checks their write access again, with GitHub, before it commits anything, and leaves branch protection to the repository's admins.
+
+**Leaving and deleting.** Anyone can leave a project from its Settings (the last owner first hands ownership to someone else). An owner can ask to delete a project by typing its name: every other owner has to approve, builders can agree or keep it, and a builder who doesn't answer in 7 days counts as agreeing. One "Keep the project" calls it off, and while the team decides, a notice sits on every page and new claims are paused. A deleted project stays in the trash for 30 days, where owners can restore it from their account **Settings** (in the menu under their avatar, with the theme, GitHub connections, coding-agent sign-in and their projects). The GitHub repository is never touched.
+
 ![Settings: GitHub connection, phase editor and file areas](docs/screenshots/settings.png)
 
 ### Sign in
@@ -261,7 +265,7 @@ Other commands: `orx status`, `orx tasks`, `orx declare <glob>`, `orx progress <
 
 ## Preview the UI without a backend
 
-`pnpm dev` in `apps/web`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions`, `/people`, `/settings` and `/setup`; `/setup?role=builder` shows a teammate's guide and `?step=0` to `5` shows an owner part way through). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
+`pnpm dev` in `apps/web`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions`, `/people`, `/settings` and `/setup`; `/setup?role=builder` shows a teammate's guide and `?step=0` to `5` shows an owner part way through; `/settings?deleting=1` shows a pending deletion), and http://localhost:3000/dev/settings for account settings. These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
 
 ## Checks
 

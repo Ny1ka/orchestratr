@@ -92,7 +92,7 @@ function githubQuery(url: URL): string {
 /**
  * The dashboard page an orchestratr:// link opens, or null for anything else. Only these shapes:
  * orchestratr://join/<invite token>, and the pages GitHub sends people back to after connecting:
- * orchestratr://new, orchestratr://p/<slug>/setup and orchestratr://p/<slug>/settings, each with ?github=<result>.
+ * orchestratr://new, orchestratr://settings, orchestratr://p/<slug>/setup and orchestratr://p/<slug>/settings, each with ?github=<result>.
  */
 export function deepLinkPath(link: string): string | null {
   let url: URL;
@@ -105,7 +105,7 @@ export function deepLinkPath(link: string): string | null {
   // orchestratr://join/<token> parses with host "join"; orchestratr:///join/<token> with an empty host.
   const parts = [url.host, ...url.pathname.split("/")].filter(Boolean);
   if (parts.length === 2 && parts[0] === "join" && /^[A-Za-z0-9_-]{43}$/.test(parts[1]!)) return `/join/${parts[1]}`;
-  if (parts.length === 1 && parts[0] === "new") return `/new${githubQuery(url)}`;
+  if (parts.length === 1 && (parts[0] === "new" || parts[0] === "settings")) return `/${parts[0]}${githubQuery(url)}`;
   if (parts.length === 3 && parts[0] === "p" && /^[a-z0-9-]{1,64}$/.test(parts[1]!) && PROJECT_PAGES.has(parts[2]!)) return `/p/${parts[1]}/${parts[2]}${githubQuery(url)}`;
   return null;
 }

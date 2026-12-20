@@ -46,11 +46,15 @@ export interface InstallState {
   expiresAt: number;
   /** Known once GitHub has sent the person back from installing the App. */
   installationId?: number;
+  /** Set when the person only refreshes which installations they can reach (repositories shared with them). */
+  discover?: boolean;
+  /** Back to the account settings page instead of New project or the project's setup page. */
+  toSettings?: boolean;
 }
 
 /** The `state` carried through the GitHub App install, so the callback knows which project and person started it. */
 export async function signInstallState(secret: string, state: InstallState): Promise<string> {
-  const payload = toBase64Url(JSON.stringify({ p: state.projectId, u: state.userId, e: state.expiresAt, i: state.installationId }));
+  const payload = toBase64Url(JSON.stringify({ p: state.projectId, u: state.userId, e: state.expiresAt, i: state.installationId, d: state.discover ? 1 : undefined, s: state.toSettings ? 1 : undefined }));
   return `${payload}.${toHex(await hmacSha256(secret, payload))}`;
 }
 
@@ -60,10 +64,17 @@ export async function verifyInstallState(secret: string, token: string | null, n
   if (!payload || !signature || rest.length > 0) return null;
   if (!constantTimeEqual(toHex(await hmacSha256(secret, payload)), signature)) return null;
   try {
-    const value = JSON.parse(fromBase64Url(payload)) as { p?: unknown; u?: unknown; e?: unknown; i?: unknown };
+    const value = JSON.parse(fromBase64Url(payload)) as { p?: unknown; u?: unknown; e?: unknown; i?: unknown; d?: unknown; s?: unknown };
     if (typeof value.p !== "string" || typeof value.u !== "string" || typeof value.e !== "number" || value.e < now) return null;
     if (value.i !== undefined && (typeof value.i !== "number" || !Number.isSafeInteger(value.i) || value.i <= 0)) return null;
-    return { projectId: value.p, userId: value.u, expiresAt: value.e, ...(value.i !== undefined ? { installationId: value.i } : {}) };
+    return {
+      projectId: value.p,
+      userId: value.u,
+      expiresAt: value.e,
+      ...(value.i !== undefined ? { installationId: value.i } : {}),
+      ...(value.d === 1 ? { discover: true } : {}),
+      ...(value.s === 1 ? { toSettings: true } : {}),
+    };
   } catch {
     return null;
   }

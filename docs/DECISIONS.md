@@ -152,3 +152,22 @@ Creating a project used to end in a terminal: `orx login`, `orx init <slug>` in 
 - **Getting the code is GitHub Desktop's "open repository" link** (`x-github-client://openRepo/https://github.com/<repo>`), with `git clone` behind a disclosure. The app hands that one scheme, for github.com repositories only, to the system.
 - **Without a GitHub App on the backend**, New project falls back to pasting the repository's GitHub link (any form: URL, `.git`, `git@github.com:`, `owner/name`) and `orx init`.
 - The GitHub App for the hosted backend is `orchestratr-app` ("Orchestratr" is reserved on GitHub), created with GitHub's manifest flow.
+
+## Collaborators, deleting projects and account settings (Dec 20)
+
+**Collaborators.** GitHub lets only a repository's owner (or an organization's owners) install an App, so a collaborator can't connect a repository the way its owner does.
+
+- **Use the owner's installation.** When someone connects GitHub (or presses **Find repositories shared with me**, which goes straight to GitHub's authorize page), the `github-link` function asks GitHub, with their own short-lived token, for every installation they can reach and, in other people's, the repositories and their permission. It records the ones they can push to (`github_repo_access`, readable only by the function). Their own installations are still listed live.
+- **Check again before writing.** `/connect` asks GitHub, with the installation's token, for the person's permission on that repository right now (`/repos/{repo}/collaborators/{login}/permission`) and refuses anything below write. Someone who lost access can't have Orchestratr commit for them.
+- **Branch protection is the admins' call.** It changes the repository's own settings, so it's turned on only when the person linking is an admin; otherwise the project shows it as unavailable, with why.
+- **Asking the owner** is a message with the install link (`github.com/apps/<slug>/installations/new`). The owner needs no Orchestratr account; GitHub's Setup URL then shows them a thank-you note instead of an error.
+- **Rejected: installing on a fork.** Pull requests would land in the wrong repository.
+
+**Deleting a project.** Deleting used to be possible only through the API, instantly, by any owner. That policy is gone; deleting goes through `request_project_deletion` and friends (migration `20261220000012`).
+
+- **The team decides.** An owner asks by typing the name. Every other owner must approve; builders approve or keep it, and a builder silent for 7 days counts as approving, so an absent teammate can't block it forever. One objection cancels it for everyone. Viewers only see the notice. Nobody else to ask: straight to the trash.
+- **While it waits,** a notice is on every page and new claims are refused (a trigger on `claims`).
+- **The trash.** `project_role()` returns nothing for a project in the trash, so every policy built on it hides the project and refuses writes in one place. Claims are released and queued merges cancelled. Owners restore it from account settings for 30 days; then `process_project_deletions()` deletes it for good. That runs hourly in Postgres with pg_cron (nothing else to host), and the 7-day rule is also checked after every vote. The GitHub repository is never touched.
+- **Leaving** releases the person's claims and stops a waiting deletion from waiting on them. The last owner hands ownership to someone first (from the same section); the only member deletes instead.
+
+**Account settings** (the avatar menu → Settings): theme, GitHub connections (yours or shared with you), whether this computer's coding agents are signed in, your projects, the trash and sign out. GitHub trips started there come back there (`orchestratr://settings`).

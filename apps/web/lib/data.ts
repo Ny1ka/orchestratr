@@ -6,6 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 import type {
   AreaRow,
   ClaimRow,
+  DeletedProjectRow,
+  GitHubConnectionRow,
+  MyProjectRow,
   EventRow,
   InviteRow,
   MemberRow,
@@ -21,7 +24,7 @@ import type {
 } from "@/lib/types";
 
 const PROJECT_COLUMNS =
-  "id, name, slug, repo_full_name, default_branch, template, current_version, github_installation_id, github_protection, github_protection_note, repo_setup_at, repo_setup_note, created_at";
+  "id, name, slug, repo_full_name, default_branch, template, current_version, github_installation_id, github_protection, github_protection_note, repo_setup_at, repo_setup_note, deletion_requested_at, deletion_requested_by, created_at";
 
 export const getCurrentUser = cache(async (): Promise<UserRow | null> => {
   const supabase = await createClient();
@@ -87,6 +90,57 @@ export async function getMyRole(projectId: string): Promise<MemberRow["role"] | 
   if (!user) return null;
   const members = await getMembers(projectId);
   return members.find((member) => member.user.id === user.id)?.role ?? null;
+}
+
+/** Who has agreed to delete the project, while a request waits. */
+export async function getDeletionApprovals(projectId: string): Promise<Set<string>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("project_deletion_votes").select("user_id").eq("project_id", projectId);
+  if (error) throw error;
+  return new Set((data ?? []).map((row) => row.user_id as string));
+}
+
+/** The person's projects with their role and head counts (for leaving), from the memberships they can see. */
+export async function getMyProjectRoles(): Promise<MyProjectRow[]> {
+  const user = await getCurrentUser();
+  if (!user) return [];
+  const supabase = await createClient();
+  const [projects, memberships] = await Promise.all([
+    getMyProjects(),
+    supabase.from("memberships").select("project_id, user_id, role"),
+  ]);
+  if (memberships.error) throw memberships.error;
+  const rows = memberships.data ?? [];
+  return projects.flatMap((project) => {
+    const mine = rows.find((row) => row.project_id === project.id && row.user_id === user.id);
+    if (!mine) return [];
+    const members = rows.filter((row) => row.project_id === project.id);
+    return [
+      {
+        id: project.id,
+        name: project.name,
+        slug: project.slug,
+        role: mine.role as MyProjectRow["role"],
+        memberCount: members.length,
+        ownerCount: members.filter((row) => row.role === "owner").length,
+      },
+    ];
+  });
+}
+
+export async function getMyDeletedProjects(): Promise<DeletedProjectRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("my_deleted_projects");
+  if (error) throw error;
+  return (data ?? []) as DeletedProjectRow[];
+}
+
+/** The GitHub accounts whose Orchestratr App installations the person can reach. */
+export async function getMyGitHubConnections(): Promise<GitHubConnectionRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("github_installations").select("installation_id, account_login, owned").order("account_login");
+  if (error) throw error;
+  return (data ?? []) as GitHubConnectionRow[];
 }
 
 const SNAPSHOT_EVENT_LIMIT = 50;

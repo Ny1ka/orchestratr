@@ -25,7 +25,7 @@ Deno.serve((request) => {
         return data.user?.id ?? null;
       },
       async project(projectId) {
-        const { data } = await db.from("projects").select("id, slug, name, template, repo_full_name, default_branch").eq("id", projectId).maybeSingle();
+        const { data } = await db.from("projects").select("id, slug, name, template, repo_full_name, default_branch").eq("id", projectId).is("deleted_at", null).maybeSingle();
         return data;
       },
       async role(projectId, userId) {
@@ -38,22 +38,33 @@ Deno.serve((request) => {
         const id = identity?.identity_data?.provider_id ?? identity?.identity_data?.sub ?? data.user?.user_metadata?.provider_id;
         return id === undefined || id === null ? null : String(id);
       },
-      async saveInstallation(installationId, userId, accountLogin) {
-        const { error } = await db
-          .from("github_installations")
-          .upsert({ installation_id: installationId, user_id: userId, account_login: accountLogin }, { onConflict: "installation_id,user_id" });
-        if (error) console.error("saving the installation failed:", error.message);
+      async saveAccess(userId, installations) {
+        const { error } = await db.rpc("save_github_access", { target_user_id: userId, installations });
+        if (error) console.error("saving GitHub access failed:", error.message);
         return !error;
       },
       async installationsOf(userId) {
-        const { data } = await db.from("github_installations").select("installation_id").eq("user_id", userId);
-        return (data ?? []).map((row) => Number(row.installation_id));
+        const { data } = await db.from("github_installations").select("installation_id, owned").eq("user_id", userId);
+        return (data ?? []).map((row) => ({ id: Number(row.installation_id), owned: row.owned === true }));
+      },
+      async sharedRepos(userId) {
+        const { data } = await db
+          .from("github_repo_access")
+          .select("installation_id, repo_full_name, default_branch, private, admin")
+          .eq("user_id", userId);
+        return (data ?? []).map((row) => ({
+          installationId: Number(row.installation_id),
+          fullName: String(row.repo_full_name),
+          defaultBranch: String(row.default_branch),
+          private: row.private === true,
+          admin: row.admin === true,
+        }));
       },
       async forgetInstallation(installationId) {
         await db.rpc("forget_github_installation", { installation: installationId });
       },
-      async connect(projectId, repo, branch, installationId) {
-        const { error } = await db.rpc("connect_project_repo", { target_project_id: projectId, repo, branch, installation: installationId });
+      async connect(projectId, repo, branch, installationId, admin) {
+        const { error } = await db.rpc("connect_project_repo", { target_project_id: projectId, repo, branch, installation: installationId, repo_admin: admin });
         if (error) console.error("connect_project_repo failed:", error.message);
         return !error;
       },

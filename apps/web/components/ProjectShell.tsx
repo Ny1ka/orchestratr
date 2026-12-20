@@ -12,11 +12,13 @@ export interface ProjectShellProps {
   people: PersonView[];
   counts: { board: number; people: number };
   canInvite: boolean;
+  /** Shown above every page while a request to delete the project waits. */
+  notice?: React.ReactNode;
   children: React.ReactNode;
 }
 
 /** Every project page: the top bar (logo, project menu, view tabs, people) over content capped at size-content. */
-export function ProjectShell({ user, project, projects, theme, basePath, people, counts, canInvite, children }: ProjectShellProps) {
+export function ProjectShell({ user, project, projects, theme, basePath, people, counts, canInvite, notice, children }: ProjectShellProps) {
   return (
     <div className="app-shell">
       <TopBar
@@ -29,7 +31,10 @@ export function ProjectShell({ user, project, projects, theme, basePath, people,
         counts={counts}
         canInvite={canInvite}
       />
-      <main className="app-main">{children}</main>
+      <main className="app-main">
+        {notice}
+        {children}
+      </main>
     </div>
   );
 }

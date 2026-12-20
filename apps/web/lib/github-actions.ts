@@ -9,9 +9,24 @@ import { createClient } from "@/lib/supabase/server";
 // The github-link Supabase function holds the GitHub App's keys; these ask it things as the signed-in person.
 
 /** The GitHub page that installs the App (and lets the person choose repos), or why there isn't one. */
-export async function startGitHubConnect(projectId?: string): Promise<{ url: string | null; result: GitHubLinkResult | null }> {
+/** Where GitHub sends the person back to: a project's setup page, account settings, or (neither) New project. */
+export interface GitHubTripFrom {
+  projectId?: string;
+  from?: "settings";
+}
+
+export async function startGitHubConnect(from: GitHubTripFrom = {}): Promise<{ url: string | null; result: GitHubLinkResult | null }> {
   const supabase = await createClient();
-  const { data, error } = await supabase.functions.invoke<{ url?: unknown; result?: unknown }>("github-link/start", { body: projectId ? { projectId } : {} });
+  const { data, error } = await supabase.functions.invoke<{ url?: unknown; result?: unknown }>("github-link/start", { body: from });
+  if (error || !data) return { url: null, result: "failed" };
+  if (typeof data.url === "string" && data.url.startsWith("https://github.com/")) return { url: data.url, result: null };
+  return { url: null, result: parseLinkResult(typeof data.result === "string" ? data.result : null) ?? "failed" };
+}
+
+/** GitHub's authorize page, to refresh which repositories (including other people's) the person can reach. */
+export async function startGitHubDiscover(from: GitHubTripFrom = {}): Promise<{ url: string | null; result: GitHubLinkResult | null }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke<{ url?: unknown; result?: unknown }>("github-link/discover", { body: from });
   if (error || !data) return { url: null, result: "failed" };
   if (typeof data.url === "string" && data.url.startsWith("https://github.com/")) return { url: data.url, result: null };
   return { url: null, result: parseLinkResult(typeof data.result === "string" ? data.result : null) ?? "failed" };
@@ -19,17 +34,18 @@ export async function startGitHubConnect(projectId?: string): Promise<{ url: str
 
 export async function listMyRepos(): Promise<RepoList> {
   const supabase = await createClient();
-  const { data, error } = await supabase.functions.invoke<{ configured?: unknown; repos?: unknown }>("github-link/repos", { body: {} });
-  if (error || !data) return { configured: true, repos: [], error: true };
+  const { data, error } = await supabase.functions.invoke<{ configured?: unknown; repos?: unknown; appSlug?: unknown }>("github-link/repos", { body: {} });
+  if (error || !data) return { configured: true, repos: [], error: true, appSlug: null };
   const repos = Array.isArray(data.repos)
     ? data.repos.flatMap((repo): RepoOption[] => {
-        const value = repo as { fullName?: unknown; defaultBranch?: unknown; private?: unknown };
+        const value = repo as { fullName?: unknown; defaultBranch?: unknown; private?: unknown; shared?: unknown };
         return typeof value.fullName === "string" && typeof value.defaultBranch === "string"
-          ? [{ fullName: value.fullName, defaultBranch: value.defaultBranch, private: value.private === true }]
+          ? [{ fullName: value.fullName, defaultBranch: value.defaultBranch, private: value.private === true, shared: value.shared === true }]
           : [];
       })
     : [];
-  return { configured: data.configured !== false, repos, error: false };
+  const appSlug = typeof data.appSlug === "string" && /^[a-z0-9-]{1,100}$/.test(data.appSlug) ? data.appSlug : null;
+  return { configured: data.configured !== false, repos, error: false, appSlug };
 }
 
 export interface ConnectOutcome {

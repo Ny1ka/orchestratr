@@ -5,10 +5,15 @@
 // The flow a person sees: Connect GitHub (install the App on the repos they choose, in their browser) → back in the app,
 // pick a repo while creating a project → Orchestratr links it and commits its setup files. Routes:
 //   POST /start    signed in: the GitHub URL that installs the App, carrying a signed state
+//   POST /discover signed in: the GitHub URL that only refreshes what the person can reach (repos shared with them)
 //   GET  /setup    GitHub's Setup URL after installing: asks the person to authorize, to prove who they are
-//   GET  /callback records the installation for that person, then sends the browser back to the app
-//   POST /repos    signed in: the repos the person's installations can reach
+//   GET  /callback records every installation the person can reach, then sends the browser back to the app
+//   POST /repos    signed in: the repos the person can link
 //   POST /connect  signed in, project owner: link a repo to the project and commit the setup files
+//
+// Collaborators: GitHub lets only a repository's owner install an App on it. Someone with write access to a repo
+// whose owner installed the App sees it too: /callback asks GitHub, with the person's own token, which repositories
+// they can reach and with what permission, and /connect checks that permission again, live, before committing.
 import { signInstallState, verifyInstallState } from "../../../packages/core/src/signing.ts";
 import { githubAppJwt } from "../../../packages/core/src/github-app-auth.ts";
 import { parseRepoInput, planRepoSetup, repoSetupPaths, type ProjectConfig } from "../../../packages/core/src/repo-setup.ts";
@@ -45,10 +50,14 @@ export interface LinkStore {
   role(projectId: string, userId: string): Promise<string | null>;
   /** The GitHub account id the user signed in to Orchestratr with. */
   githubIdOf(userId: string): Promise<string | null>;
-  saveInstallation(installationId: number, userId: string, accountLogin: string): Promise<boolean>;
-  installationsOf(userId: string): Promise<number[]>;
+  /** Replaces what the person can reach with what GitHub just said. */
+  saveAccess(userId: string, installations: ReachableInstallation[]): Promise<boolean>;
+  installationsOf(userId: string): Promise<{ id: number; owned: boolean }[]>;
+  /** Repositories in other people's installations the person could push to when they last connected. */
+  sharedRepos(userId: string): Promise<(SharedRepo & { installationId: number })[]>;
   forgetInstallation(installationId: number): Promise<void>;
-  connect(projectId: string, repo: string, branch: string, installationId: number): Promise<boolean>;
+  /** admin: whether the person linking administers the repo (branch protection is theirs to turn on). */
+  connect(projectId: string, repo: string, branch: string, installationId: number, admin: boolean): Promise<boolean>;
   recordSetup(projectId: string, done: boolean, note: string | null): Promise<void>;
 }
 
@@ -65,6 +74,23 @@ export interface RepoOption {
   defaultBranch: string;
   private: boolean;
   installationId: number;
+  /** In someone else's installation: the person is a collaborator, not the owner. */
+  shared: boolean;
+}
+
+export interface SharedRepo {
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+  admin: boolean;
+}
+
+/** An installation as the person reaches it. repos is filled only for installations on someone else's account. */
+export interface ReachableInstallation {
+  id: number;
+  account: string;
+  owned: boolean;
+  repos: SharedRepo[];
 }
 
 export const INSTALL_TTL_MS = 15 * 60 * 1000;
@@ -84,9 +110,13 @@ function text(body: string, status = 200): Response {
   return new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
 
-/** Back to the desktop app: the project's setup page when connecting started there, otherwise New project. */
-function backToApp(slug: string | null, result: LinkResult): Response {
-  const target = slug ? `orchestratr://p/${encodeURIComponent(slug)}/setup?github=${result}` : `orchestratr://new?github=${result}`;
+/** Back to the desktop app: where connecting started (a project's setup page or account settings), otherwise New project. */
+function backToApp(slug: string | null, result: LinkResult, toSettings = false): Response {
+  const target = toSettings
+    ? `orchestratr://settings?github=${result}`
+    : slug
+      ? `orchestratr://p/${encodeURIComponent(slug)}/setup?github=${result}`
+      : `orchestratr://new?github=${result}`;
   return new Response(null, { status: 302, headers: { location: target } });
 }
 
@@ -111,20 +141,60 @@ async function exchangeCode(deps: LinkDeps, config: LinkConfig, code: string): P
   return typeof body.access_token === "string" && body.access_token ? body.access_token : null;
 }
 
-/** The installation as the person who authorized sees it, or null when they can't reach it. */
-async function userInstallation(deps: LinkDeps, token: string, installationId: number): Promise<{ account: string } | null> {
+/** Every installation of the App the person who authorized can reach, with the account it's on. */
+async function userInstallations(deps: LinkDeps, token: string): Promise<{ id: number; account: string; accountId: number | null }[]> {
+  const found: { id: number; account: string; accountId: number | null }[] = [];
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const body = await githubJson<{ installations?: { id?: number; account?: { login?: string } }[] }>(
+    const body = await githubJson<{ installations?: { id?: number; account?: { login?: string; id?: number } }[] }>(
       deps,
       `https://api.github.com/user/installations?per_page=100&page=${page}`,
       token,
     );
-    const installations = body?.installations ?? [];
-    const found = installations.find((installation) => installation.id === installationId);
-    if (found) return { account: found.account?.login ?? "github" };
-    if (installations.length < 100) return null;
+    if (!body) throw new Error("GitHub didn't list the installations.");
+    const installations = body.installations ?? [];
+    for (const installation of installations) {
+      if (typeof installation.id !== "number") continue;
+      found.push({ id: installation.id, account: installation.account?.login ?? "github", accountId: installation.account?.id ?? null });
+    }
+    if (installations.length < 100) break;
   }
-  return null;
+  return found;
+}
+
+/** The repositories in one installation the person can push to, as GitHub tells them with their own token. */
+async function pushableRepos(deps: LinkDeps, token: string, installationId: number): Promise<SharedRepo[]> {
+  const repos: SharedRepo[] = [];
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const body = await githubJson<{
+      repositories?: { full_name?: string; default_branch?: string; private?: boolean; archived?: boolean; permissions?: Record<string, boolean> }[];
+    }>(deps, `https://api.github.com/user/installations/${installationId}/repositories?per_page=100&page=${page}`, token);
+    if (!body) throw new Error("GitHub didn't list the installation's repositories.");
+    const pageRepos = body.repositories ?? [];
+    for (const repo of pageRepos) {
+      const can = repo.permissions ?? {};
+      if (!repo.full_name || repo.archived || !parseRepoInput(repo.full_name) || !(can.admin || can.maintain || can.push)) continue;
+      repos.push({ fullName: repo.full_name, defaultBranch: repo.default_branch || "main", private: Boolean(repo.private), admin: Boolean(can.admin) });
+    }
+    if (pageRepos.length < 100) break;
+  }
+  return repos;
+}
+
+/**
+ * Whether the person can push to a repo in someone else's installation right now, asked with the installation's own
+ * token: collaborators can lose access after they connected.
+ */
+async function liveAccess(deps: LinkDeps, token: string, repo: string, githubId: string): Promise<{ write: boolean; admin: boolean }> {
+  const user = await githubJson<{ login?: string }>(deps, `https://api.github.com/user/${encodeURIComponent(githubId)}`, token);
+  if (!user?.login) return { write: false, admin: false };
+  const access = await githubJson<{ permission?: string; role_name?: string }>(
+    deps,
+    `https://api.github.com/repos/${repo}/collaborators/${encodeURIComponent(user.login)}/permission`,
+    token,
+  );
+  const permission = access?.permission ?? "none";
+  const role = access?.role_name ?? "";
+  return { write: permission === "admin" || permission === "write" || ["admin", "maintain", "write"].includes(role), admin: permission === "admin" };
 }
 
 /** A token for one installation, minted with the App's own key. Null when the App was uninstalled there. */
@@ -138,30 +208,40 @@ async function installationToken(deps: LinkDeps, config: LinkConfig, installatio
   return body.token;
 }
 
-/** Every repo the person's installations reach, with a token for each installation (for /connect). */
+/**
+ * Every repo the person can link: all of their own installations' repos, listed live, and the repos shared with them
+ * through other people's installations. Tokens for their own installations come back for /connect.
+ */
 async function reachableRepos(deps: LinkDeps, config: LinkConfig, userId: string): Promise<{ repos: RepoOption[]; tokens: Map<number, string> }> {
   const repos: RepoOption[] = [];
   const tokens = new Map<number, string>();
-  for (const installationId of await deps.store.installationsOf(userId)) {
-    const token = await installationToken(deps, config, installationId);
+  for (const installation of await deps.store.installationsOf(userId)) {
+    if (!installation.owned) continue;
+    const token = await installationToken(deps, config, installation.id);
     if (!token) {
-      await deps.store.forgetInstallation(installationId);
+      await deps.store.forgetInstallation(installation.id);
       continue;
     }
-    tokens.set(installationId, token);
+    tokens.set(installation.id, token);
     for (let page = 1; page <= MAX_PAGES; page += 1) {
       const body = await githubJson<{ repositories?: { full_name?: string; default_branch?: string; private?: boolean; archived?: boolean }[] }>(
         deps,
         `https://api.github.com/installation/repositories?per_page=100&page=${page}`,
         token,
       );
-      const page_repos = body?.repositories ?? [];
-      for (const repo of page_repos) {
+      const pageRepos = body?.repositories ?? [];
+      for (const repo of pageRepos) {
         if (!repo.full_name || repo.archived) continue;
-        repos.push({ fullName: repo.full_name, defaultBranch: repo.default_branch || "main", private: Boolean(repo.private), installationId });
+        repos.push({ fullName: repo.full_name, defaultBranch: repo.default_branch || "main", private: Boolean(repo.private), installationId: installation.id, shared: false });
       }
-      if (page_repos.length < 100) break;
+      if (pageRepos.length < 100) break;
     }
+  }
+  const seen = new Set(repos.map((repo) => repo.fullName.toLowerCase()));
+  for (const repo of await deps.store.sharedRepos(userId)) {
+    if (seen.has(repo.fullName.toLowerCase())) continue;
+    seen.add(repo.fullName.toLowerCase());
+    repos.push({ fullName: repo.fullName, defaultBranch: repo.defaultBranch, private: repo.private, installationId: repo.installationId, shared: true });
   }
   repos.sort((a, b) => a.fullName.localeCompare(b.fullName, "en", { sensitivity: "base" }));
   return { repos, tokens };
@@ -181,7 +261,11 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-async function start(request: Request, deps: LinkDeps): Promise<Response> {
+/** Who is starting a GitHub trip and which project page to come back to; or the response that stops it. */
+async function beginTrip(
+  request: Request,
+  deps: LinkDeps,
+): Promise<{ userId: string; projectId: string; toSettings: boolean; config: LinkConfig } | Response> {
   if (request.method !== "POST") return json({ error: "Use POST." }, 405);
   const userId = await signedInUser(request, deps);
   if (!userId) return json({ error: "Sign in again." }, 401);
@@ -189,18 +273,48 @@ async function start(request: Request, deps: LinkDeps): Promise<Response> {
   if (!config) return json({ result: "not-configured" satisfies LinkResult });
 
   // Connecting from a project's setup page comes back there; from New project, back there.
-  const { projectId } = await readBody(request);
-  let project = "";
-  if (projectId !== undefined) {
-    if (typeof projectId !== "string") return json({ error: "Send a project id." }, 400);
-    const found = await deps.store.project(projectId);
-    if (!found || (await deps.store.role(found.id, userId)) !== "owner") return json({ result: "not-owner" satisfies LinkResult });
-    project = found.id;
-  }
-  const state = await signInstallState(stateKey(config), { projectId: project, userId, expiresAt: deps.now() + INSTALL_TTL_MS });
-  const url = new URL(`https://github.com/apps/${encodeURIComponent(config.appSlug)}/installations/new`);
+  const { projectId, from } = await readBody(request);
+  if (projectId === undefined) return { userId, projectId: "", toSettings: from === "settings", config };
+  if (typeof projectId !== "string") return json({ error: "Send a project id." }, 400);
+  const found = await deps.store.project(projectId);
+  if (!found || (await deps.store.role(found.id, userId)) !== "owner") return json({ result: "not-owner" satisfies LinkResult });
+  return { userId, projectId: found.id, toSettings: false, config };
+}
+
+function authorizeUrl(config: LinkConfig, state: string): string {
+  const authorize = new URL("https://github.com/login/oauth/authorize");
+  authorize.searchParams.set("client_id", config.clientId);
+  authorize.searchParams.set("redirect_uri", `${config.functionUrl}/callback`);
+  authorize.searchParams.set("state", state);
+  return authorize.toString();
+}
+
+async function start(request: Request, deps: LinkDeps): Promise<Response> {
+  const trip = await beginTrip(request, deps);
+  if (trip instanceof Response) return trip;
+  const state = await signInstallState(stateKey(trip.config), {
+    projectId: trip.projectId,
+    userId: trip.userId,
+    expiresAt: deps.now() + INSTALL_TTL_MS,
+    ...(trip.toSettings ? { toSettings: true } : {}),
+  });
+  const url = new URL(`https://github.com/apps/${encodeURIComponent(trip.config.appSlug)}/installations/new`);
   url.searchParams.set("state", state);
   return json({ url: url.toString() });
+}
+
+/** POST /discover: straight to GitHub's authorize page (approved at once after the first time), to see what's shared. */
+async function discover(request: Request, deps: LinkDeps): Promise<Response> {
+  const trip = await beginTrip(request, deps);
+  if (trip instanceof Response) return trip;
+  const state = await signInstallState(stateKey(trip.config), {
+    projectId: trip.projectId,
+    userId: trip.userId,
+    expiresAt: deps.now() + INSTALL_TTL_MS,
+    discover: true,
+    ...(trip.toSettings ? { toSettings: true } : {}),
+  });
+  return json({ url: authorizeUrl(trip.config, state) });
 }
 
 async function slugFor(deps: LinkDeps, projectId: string): Promise<string | null> {
@@ -212,45 +326,53 @@ async function slugFor(deps: LinkDeps, projectId: string): Promise<string | null
  * to authorize, and /callback checks it with their own token.
  */
 async function setup(url: URL, deps: LinkDeps, config: LinkConfig): Promise<Response> {
+  // Installed from a link someone sent (or from GitHub's own settings), not from a Connect GitHub button.
+  if (!url.searchParams.get("state")) {
+    return text(
+      "The Orchestratr App is installed. If someone asked you to install it, let them know: in Orchestratr they press \"Find repositories shared with me\" and the repository shows up. You can close this tab.",
+    );
+  }
   const pending = await verifyInstallState(stateKey(config), url.searchParams.get("state"), deps.now());
   if (!pending) return text("This GitHub connection link has expired. Go back to Orchestratr and press Connect GitHub again.", 400);
   const slug = await slugFor(deps, pending.projectId);
-  if (url.searchParams.get("setup_action") === "request") return backToApp(slug, "requested");
+  if (url.searchParams.get("setup_action") === "request") return backToApp(slug, "requested", pending.toSettings);
   const installationId = Number(url.searchParams.get("installation_id"));
-  if (!Number.isSafeInteger(installationId) || installationId <= 0) return backToApp(slug, "failed");
+  if (!Number.isSafeInteger(installationId) || installationId <= 0) return backToApp(slug, "failed", pending.toSettings);
 
   const state = await signInstallState(stateKey(config), { ...pending, installationId, expiresAt: deps.now() + INSTALL_TTL_MS });
-  const authorize = new URL("https://github.com/login/oauth/authorize");
-  authorize.searchParams.set("client_id", config.clientId);
-  authorize.searchParams.set("redirect_uri", `${config.functionUrl}/callback`);
-  authorize.searchParams.set("state", state);
-  return new Response(null, { status: 302, headers: { location: authorize.toString() } });
+  return new Response(null, { status: 302, headers: { location: authorizeUrl(config, state) } });
 }
 
 /**
- * GET /callback: records the installation for the person only when the signed state is intact, the GitHub account
- * that authorized is the one they sign in to Orchestratr with, and that account can reach the installation.
+ * GET /callback: only when the signed state is intact and the GitHub account that authorized is the one the person
+ * signs in to Orchestratr with, records every installation that account can reach (and, in other people's, the
+ * repositories it can push to). After an install, the new installation has to be among them.
  */
 async function callback(url: URL, deps: LinkDeps, config: LinkConfig): Promise<Response> {
   const state = await verifyInstallState(stateKey(config), url.searchParams.get("state"), deps.now());
   if (!state) return text("This GitHub connection link has expired. Go back to Orchestratr and press Connect GitHub again.", 400);
   const slug = await slugFor(deps, state.projectId);
-  if (!state.installationId) return backToApp(slug, "expired");
+  if (!state.installationId && !state.discover) return backToApp(slug, "expired", state.toSettings);
   const code = url.searchParams.get("code");
-  if (!code) return backToApp(slug, "failed");
+  if (!code) return backToApp(slug, "failed", state.toSettings);
 
   try {
     const token = await exchangeCode(deps, config, code);
-    if (!token) return backToApp(slug, "failed");
+    if (!token) return backToApp(slug, "failed", state.toSettings);
     const githubUser = await githubJson<{ id?: number }>(deps, "https://api.github.com/user", token);
     const expected = await deps.store.githubIdOf(state.userId);
-    if (!githubUser?.id || !expected || String(githubUser.id) !== expected) return backToApp(slug, "expired");
-    const installation = await userInstallation(deps, token, state.installationId);
-    if (!installation) return backToApp(slug, "failed");
-    return backToApp(slug, (await deps.store.saveInstallation(state.installationId, state.userId, installation.account)) ? "connected" : "failed");
+    if (!githubUser?.id || !expected || String(githubUser.id) !== expected) return backToApp(slug, "expired", state.toSettings);
+    const installations = await userInstallations(deps, token);
+    if (state.installationId && !installations.some((installation) => installation.id === state.installationId)) return backToApp(slug, "failed", state.toSettings);
+    const reachable: ReachableInstallation[] = [];
+    for (const installation of installations) {
+      const owned = installation.accountId !== null && String(installation.accountId) === expected;
+      reachable.push({ id: installation.id, account: installation.account, owned, repos: owned ? [] : await pushableRepos(deps, token, installation.id) });
+    }
+    return backToApp(slug, (await deps.store.saveAccess(state.userId, reachable)) ? "connected" : "failed", state.toSettings);
   } catch (error) {
     deps.log(`Connecting GitHub failed: ${error instanceof Error ? error.message : "unknown error"}`);
-    return backToApp(slug, "failed");
+    return backToApp(slug, "failed", state.toSettings);
   }
 }
 
@@ -261,7 +383,7 @@ async function repos(request: Request, deps: LinkDeps): Promise<Response> {
   if (!userId) return json({ error: "Sign in again." }, 401);
   if (!deps.config) return json({ configured: false, repos: [] });
   const { repos: found } = await reachableRepos(deps, deps.config, userId);
-  return json({ configured: true, repos: found });
+  return json({ configured: true, appSlug: deps.config.appSlug, repos: found });
 }
 
 /** GitHub's contents and git APIs for one repo, through an installation token. */
@@ -306,7 +428,20 @@ async function connect(request: Request, deps: LinkDeps): Promise<Response> {
   const { repos: reachable, tokens } = await reachableRepos(deps, config, userId);
   const repo = reachable.find((option) => option.fullName.toLowerCase() === wanted.toLowerCase());
   if (!repo) return json({ result: "no-access" });
-  if (!(await deps.store.connect(project.id, repo.fullName, repo.defaultBranch, repo.installationId))) return json({ result: "failed" satisfies LinkResult });
+  let token = tokens.get(repo.installationId) ?? null;
+  let admin = true;
+  if (repo.shared) {
+    token = await installationToken(deps, config, repo.installationId);
+    const githubId = await deps.store.githubIdOf(userId);
+    if (!token || !githubId) return json({ result: "no-access" });
+    const access = await liveAccess(deps, token, repo.fullName, githubId);
+    if (!access.write) return json({ result: "no-access" });
+    admin = access.admin;
+  }
+  if (!token) return json({ result: "no-access" });
+  if (!(await deps.store.connect(project.id, repo.fullName, repo.defaultBranch, repo.installationId, admin))) {
+    return json({ result: "failed" satisfies LinkResult });
+  }
 
   const projectConfig: ProjectConfig = {
     version: 1,
@@ -321,7 +456,7 @@ async function connect(request: Request, deps: LinkDeps): Promise<Response> {
   };
   const input = { projectName: project.name, slug: project.slug, defaultBranch: repo.defaultBranch, template: project.template, projectConfig };
   try {
-    const outcome = await commitFiles(repoFiles(deps, tokens.get(repo.installationId)!, repo.fullName), {
+    const outcome = await commitFiles(repoFiles(deps, token, repo.fullName), {
       branch: repo.defaultBranch,
       paths: repoSetupPaths(input),
       plan: (read) => planRepoSetup(read, input),
@@ -341,6 +476,7 @@ export async function handleGitHubLink(request: Request, deps: LinkDeps): Promis
   const url = new URL(request.url);
   const route = url.pathname.replace(/\/+$/, "").split("/").pop();
   if (route === "start") return start(request, deps);
+  if (route === "discover") return discover(request, deps);
   if (route === "repos") return repos(request, deps);
   if (route === "connect") return connect(request, deps);
   if (request.method !== "GET") return text("Not found.", 404);

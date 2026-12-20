@@ -23,3 +23,4 @@ export * from "./local-origin";
 export * from "./repo-setup";
 export * from "./github-app-auth";
 export * from "./orx-session";
+export * from "./deletion";

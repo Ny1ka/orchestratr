@@ -26,6 +26,8 @@ export interface RepoOption {
   fullName: string;
   defaultBranch: string;
   private: boolean;
+  /** Someone else's repository the person can push to (they're a collaborator). */
+  shared: boolean;
 }
 
 export interface RepoList {
@@ -34,4 +36,22 @@ export interface RepoList {
   repos: RepoOption[];
   /** The list couldn't be loaded right now. */
   error: boolean;
+  /** The GitHub App's slug, for the install link a collaborator sends a repository's owner. */
+  appSlug: string | null;
+}
+
+/** The page where a repository's owner installs the Orchestratr App and picks repositories. */
+export function appInstallUrl(appSlug: string): string {
+  return `https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new`;
+}
+
+/** What a collaborator sends a repository's owner, so they install the App on it. */
+export function ownerInstallMessage(appSlug: string, repo?: string): string {
+  return [
+    `Hi! I'd like to use Orchestratr to coordinate our AI coding agents${repo ? ` on ${repo}` : ""}. Could you install the Orchestratr App on the repository? It takes a minute:`,
+    "",
+    appInstallUrl(appSlug),
+    "",
+    "Choose the repository there and approve. You don't need an Orchestratr account. Thanks!",
+  ].join("\n");
 }

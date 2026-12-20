@@ -65,6 +65,8 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
       github_protection_note: null,
       repo_setup_at: ago(60 * 24 * 47),
       repo_setup_note: null,
+      deletion_requested_at: null,
+      deletion_requested_by: null,
       created_at: ago(60 * 24 * 48),
     },
     members: [

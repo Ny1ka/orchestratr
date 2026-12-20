@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { BookOpen, ChevronDown, LogIn, LogOut, Moon, Plus, Settings, Sun } from "lucide-react";
+import { BookOpen, ChevronDown, LogIn, LogOut, Moon, Plus, Settings, Sun, UserCog } from "lucide-react";
 import { Avatar, AvatarStack, type AvatarPerson } from "@orchestratr/ui";
 import { toggleTheme } from "@/app/actions/theme";
 import { Logo } from "@/components/Logo";
@@ -138,6 +138,10 @@ export function TopBar({ user, project, projects, basePath, theme, people, count
           ) : null}
           <Menu label={`Signed in as ${user.displayName}. Open the account menu`} align="end" summary={<Avatar person={user} />}>
             <div className="topbar-menu__label truncate">{user.displayName}</div>
+            <Link href="/settings" className="topbar-menu__item">
+              <UserCog size={16} strokeWidth={1.75} aria-hidden />
+              Settings
+            </Link>
             <form action={toggleTheme}>
               <button type="submit" className="topbar-menu__item">
                 {theme === "dark" ? <Sun size={16} strokeWidth={1.75} aria-hidden /> : <Moon size={16} strokeWidth={1.75} aria-hidden />}

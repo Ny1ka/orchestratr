@@ -25,7 +25,7 @@ export default async function DevSetupPage({ searchParams }: { searchParams: Pro
       role={role}
       progress={setupProgress(role, facts)}
       basePath={`/dev/p/${snapshot.project.slug}`}
-      repos={{ configured: true, error: false, repos: [{ fullName: "ny1ka/skyrun", defaultBranch: "main", private: true }, { fullName: "ny1ka/obby-kit", defaultBranch: "main", private: false }] }}
+      repos={{ configured: true, error: false, repos: [{ fullName: "ny1ka/skyrun", defaultBranch: "main", private: true, shared: false }, { fullName: "sam/coop-game", defaultBranch: "main", private: true, shared: true }], appSlug: "orchestratr-app" }}
       orx={{ signedIn: done >= 5, canSignIn: true }}
       githubResult={null}
     />

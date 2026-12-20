@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
-import { MEMBER_ROLE_LABELS } from "@orchestratr/core";
+import { leaveBlocker, MEMBER_ROLE_LABELS } from "@orchestratr/core";
 import { AreaEditor } from "@/components/settings/AreaEditor";
+import { DeleteProjectSection } from "@/components/settings/DeleteProjectSection";
+import { LeaveProjectButton } from "@/components/settings/LeaveProjectButton";
 import { GitHubSection } from "@/components/settings/GitHubSection";
 import { listMyRepos } from "@/lib/github-actions";
 import { parseLinkResult } from "@/lib/github-link";
 import { PhaseEditor } from "@/components/settings/PhaseEditor";
-import { getInvites, getMyRole, getProjectSnapshot } from "@/lib/data";
+import { getInvites, getMyRole, getProjectSnapshot, requireUser } from "@/lib/data";
 import { formatRelativeExpiry } from "@/lib/format";
 import { revokeInvite } from "./actions";
 import { addArea, addAsset, deleteArea, updateArea } from "./area-actions";
@@ -23,7 +25,7 @@ export default async function SettingsPage({
   searchParams: Promise<{ github?: string | string[] }>;
 }) {
   const [{ slug }, { github }] = await Promise.all([params, searchParams]);
-  const snapshot = await getProjectSnapshot(slug);
+  const [snapshot, user] = await Promise.all([getProjectSnapshot(slug), requireUser()]);
   const { project } = snapshot;
   const myRole = await getMyRole(project.id);
   const taskCounts: Record<string, number> = {};
@@ -128,6 +130,34 @@ export default async function SettingsPage({
             </ul>
           ) : null}
         </section>
+      ) : null}
+
+      {myRole ? (
+        <section id="leave" className="settings-section" aria-labelledby="leave-heading">
+          <div className="flex flex-col gap-1">
+            <h2 id="leave-heading" className="label m-0">
+              Leave project
+            </h2>
+            <p className="caption m-0 text-muted">You stop seeing {project.name} and your claims are released. Someone can invite you back.</p>
+          </div>
+          <LeaveProjectButton
+            projectId={project.id}
+            slug={project.slug}
+            name={project.name}
+            blocker={leaveBlocker(myRole, snapshot.members.length, snapshot.members.filter((member) => member.role === "owner").length)}
+            others={snapshot.members.filter((member) => member.user.id !== user.id).map((member) => ({ id: member.user.id, name: member.user.display_name }))}
+          />
+        </section>
+      ) : null}
+
+      {isOwner ? (
+        <DeleteProjectSection
+          projectId={project.id}
+          slug={project.slug}
+          name={project.name}
+          othersToAsk={snapshot.members.filter((member) => member.user.id !== user.id && member.role !== "viewer").length}
+          pending={project.deletion_requested_at !== null}
+        />
       ) : null}
     </div>
   );

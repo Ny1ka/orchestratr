@@ -16,7 +16,34 @@ export interface ProjectRow {
   repo_setup_at: string | null;
   /** Why the setup commit didn't land, when it didn't. */
   repo_setup_note: string | null;
+  /** Set while an owner's request to delete the project waits for the team. */
+  deletion_requested_at: string | null;
+  deletion_requested_by: string | null;
   created_at?: string;
+}
+
+/** One of the person's projects, for their account settings. */
+export interface MyProjectRow {
+  id: string;
+  name: string;
+  slug: string;
+  role: "owner" | "builder" | "viewer";
+  memberCount: number;
+  ownerCount: number;
+}
+
+export interface DeletedProjectRow {
+  id: string;
+  name: string;
+  slug: string;
+  deleted_at: string;
+  purge_after: string;
+}
+
+export interface GitHubConnectionRow {
+  installation_id: number;
+  account_login: string;
+  owned: boolean;
 }
 
 export interface UserRow {

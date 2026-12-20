@@ -78,6 +78,20 @@ export function describeEvent({ type, actorName, payload }: ActivityEventInput):
     }
     case "phase_completed":
       return { tone: "merge", segments: [{ text: `Finished ${str(payload, "name") ?? "a phase"}` }] };
+    case "member_left":
+      return { tone: "neutral", segments: [{ text: `${who} left the project` }] };
+    case "deletion_requested":
+      return { tone: "danger", segments: [{ text: `${who} asked to delete the project` }] };
+    case "deletion_approved":
+      return { tone: "warn", segments: [{ text: `${who} agreed to delete the project` }] };
+    case "deletion_objected":
+      return { tone: "neutral", segments: [{ text: `${who} chose to keep the project, so it won't be deleted` }] };
+    case "deletion_cancelled":
+      return { tone: "neutral", segments: [{ text: `${who} called off deleting the project` }] };
+    case "project_deleted":
+      return { tone: "danger", segments: [{ text: "The project moved to the trash" }] };
+    case "project_restored":
+      return { tone: "neutral", segments: [{ text: `${who} restored the project from the trash` }] };
     default:
       return { tone: "neutral", segments: [{ text: `${who}: ${type.replace(/_/g, " ")}` }] };
   }
