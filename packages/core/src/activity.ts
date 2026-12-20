@@ -90,6 +90,13 @@ export function describeEvent({ type, actorName, payload }: ActivityEventInput):
       return { tone: "neutral", segments: [{ text: `${who} called off deleting the project` }] };
     case "project_deleted":
       return { tone: "danger", segments: [{ text: "The project moved to the trash" }] };
+    case "spec_imported": {
+      const added = typeof payload.tasks_added === "number" ? payload.tasks_added : 0;
+      const advanced = typeof payload.tasks_advanced === "number" ? payload.tasks_advanced : 0;
+      const from = str(payload, "path");
+      const counts = [`${added} new task${added === 1 ? "" : "s"}`, advanced > 0 ? `${advanced} moved forward` : null].filter(Boolean).join(", ");
+      return { tone: "neutral", segments: [{ text: `${who} updated the board from ${from ?? "the spec"}: ${counts}` }] };
+    }
     case "project_restored":
       return { tone: "neutral", segments: [{ text: `${who} restored the project from the trash` }] };
     default:

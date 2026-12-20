@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { TASK_STATUSES, detectAgent } from "@orchestratr/core";
+import { SPEC_MAX_PHASES, SPEC_MAX_TASKS, TASK_STATUSES, detectAgent, normalizePlan } from "@orchestratr/core";
 import { z } from "zod";
 import type { CoordinationApi } from "./api/types";
 import type { ProjectConfig, Repo } from "./config";
@@ -103,6 +103,61 @@ export function createMcpServer(options: McpOptions): { server: McpServer; coord
       inputSchema: { status: z.array(z.enum(TASK_STATUSES)).optional().describe("Only these statuses, e.g. [\"ready\"].") },
     },
     ({ status }) => respond((c) => c.listTasks(status)),
+  );
+
+  server.registerTool(
+    "get_spec",
+    {
+      title: "Get the project spec",
+      description:
+        "Returns the spec (master prompt, PRD, roadmap) imported into Orchestratr for this project, plus every phase and task on the board with its status. Use it to compare the spec with the code, then call import_plan to fill in or update the board.",
+    },
+    () =>
+      respond(async (c) => {
+        const [spec, tasks, context] = await Promise.all([c.api.getSpec(c.projectId), c.api.listTasks(c.projectId), c.context()]);
+        return {
+          spec: spec ? { from: spec.path ?? spec.source, imported_at: spec.imported_at, markdown: spec.content } : null,
+          note: spec ? undefined : "No spec has been imported. Look for one in the repo (a master prompt, SPEC.md, PRD.md or roadmap) and send its plan with import_plan.",
+          phases: context.phases,
+          tasks: tasks.map(({ number, title, status, phase }) => ({ number, title, status, phase })),
+        };
+      }),
+  );
+
+  const planTask = z.object({
+    title: z.string().min(1).max(200),
+    description: z.string().max(4000).optional(),
+    status: z.enum(["backlog", "ready", "in_progress", "in_review", "done"]).optional().describe("Where the code stands: done if it is built, in_progress if partly built."),
+  });
+
+  server.registerTool(
+    "import_plan",
+    {
+      title: "Import a plan into the board",
+      description:
+        "Fills in the board from the spec. Send every phase (milestone) in order with its tasks and how far each is in the code. Phases and tasks that match existing ones by name are updated, not duplicated; statuses only move forward, and claimed tasks are left alone. Owners and builders only.",
+      inputSchema: {
+        phases: z
+          .array(z.object({ name: z.string().min(1).max(120), tasks: z.array(planTask).max(SPEC_MAX_TASKS) }))
+          .min(1)
+          .max(SPEC_MAX_PHASES),
+        spec_path: z.string().max(500).optional().describe("The repo path of the spec this plan comes from, like docs/SPEC.md, to save it with the import."),
+        spec_markdown: z.string().max(512 * 1024).optional().describe("The spec's text, saved so everyone can see what the board was built from."),
+      },
+    },
+    ({ phases, spec_path, spec_markdown }) =>
+      respond(async (c) => {
+        const plan = normalizePlan({ phases });
+        const spec = spec_markdown ? { source: "agent" as const, path: spec_path ?? null, content: spec_markdown } : undefined;
+        const summary = await c.api.importPlan(c.projectId, plan, spec);
+        return [
+          `Imported into the board: ${summary.phases_added} new phase${summary.phases_added === 1 ? "" : "s"}, ${summary.tasks_added} new task${summary.tasks_added === 1 ? "" : "s"}, ${summary.tasks_advanced} moved forward, ${summary.tasks_unchanged} already up to date.`,
+          summary.phases_replaced > 0 ? `Replaced ${summary.phases_replaced} empty starter phase${summary.phases_replaced === 1 ? "" : "s"}.` : "",
+          "Call list_tasks to see what's ready.",
+        ]
+          .filter(Boolean)
+          .join("\n");
+      }),
   );
 
   server.registerTool(

@@ -1,13 +1,15 @@
 import "server-only";
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
-import type { SetupFacts } from "@orchestratr/core";
+import type { BoardForImport, SetupFacts, SpecTaskStatus } from "@orchestratr/core";
+import { orxSignedInAs } from "@/lib/orx-signin";
 import { createClient } from "@/lib/supabase/server";
 import type {
   AreaRow,
   ClaimRow,
   DeletedProjectRow,
   GitHubConnectionRow,
+  ImportedSpec,
   MyProjectRow,
   EventRow,
   InviteRow,
@@ -280,23 +282,57 @@ export async function getPeopleActivity(projectId: string, now: Date = new Date(
   return { agentHistory: (claims.data ?? []) as PeopleActivity["agentHistory"], recentEvents: (events.data ?? []) as EventRow[] };
 }
 
-/** What the setup guide can see for itself: the GitHub link, the team, the tasks, and whether anyone (or you) has claimed a task. */
+/** What the setup guide can see for itself: the GitHub link, which setup pages you've opened, your agents' sign-in and claims. */
 export async function getSetupFacts(snapshot: ProjectSnapshot, userId: string): Promise<SetupFacts> {
   const supabase = await createClient();
   const { project } = snapshot;
-  const [anyone, mine] = await Promise.all([
-    supabase.from("claims").select("id", { count: "exact", head: true }).eq("project_id", project.id),
+  const [marks, mine] = await Promise.all([
+    supabase.from("setup_marks").select("mark").eq("project_id", project.id).eq("user_id", userId),
     supabase.from("claims").select("id", { count: "exact", head: true }).eq("project_id", project.id).eq("user_id", userId),
   ]);
-  if (anyone.error) throw anyone.error;
+  if (marks.error) throw marks.error;
   if (mine.error) throw mine.error;
+  const seen = new Set((marks.data ?? []).map((row) => (row as { mark: string }).mark));
   return {
     repoNamed: Boolean(project.repo_full_name),
     githubLinked: project.github_installation_id !== null,
     repoSetUp: project.repo_setup_at !== null,
-    memberCount: snapshot.members.length,
-    taskCount: snapshot.tasks.length,
-    anyoneClaimed: (anyone.count ?? 0) > 0,
+    boardSeen: seen.has("board"),
+    invitesSeen: seen.has("invites"),
+    agentsReady: orxSignedInAs() === userId,
     iClaimed: (mine.count ?? 0) > 0,
+  };
+}
+
+/** Which setup-guide pages the signed-in person has opened in this project. */
+export async function getMySetupMarks(projectId: string): Promise<Set<string>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("setup_marks").select("mark").eq("project_id", projectId);
+  if (error) throw error;
+  return new Set((data ?? []).map((row) => (row as { mark: string }).mark));
+}
+
+/** The spec last imported, and the board as an import sees it (for previewing what a new import would change). */
+export async function getSpecState(projectId: string): Promise<{ spec: ImportedSpec | null; board: BoardForImport }> {
+  const supabase = await createClient();
+  const [spec, phases, tasks] = await Promise.all([
+    supabase.from("project_specs").select("source, path, imported_at").eq("project_id", projectId).maybeSingle(),
+    supabase.from("phases").select("id, name, spec_key").eq("project_id", projectId),
+    supabase.from("tasks").select("title, spec_key, status, phase_id").eq("project_id", projectId),
+  ]);
+  if (spec.error) throw spec.error;
+  if (phases.error) throw phases.error;
+  if (tasks.error) throw tasks.error;
+  const taskRows = (tasks.data ?? []) as { title: string; spec_key: string | null; status: SpecTaskStatus; phase_id: string | null }[];
+  return {
+    spec: (spec.data as ImportedSpec | null) ?? null,
+    board: {
+      phases: ((phases.data ?? []) as { id: string; name: string; spec_key: string | null }[]).map((phase) => ({
+        name: phase.name,
+        specKey: phase.spec_key,
+        taskCount: taskRows.filter((task) => task.phase_id === phase.id).length,
+      })),
+      tasks: taskRows.map((task) => ({ title: task.title, specKey: task.spec_key, status: task.status })),
+    },
   };
 }

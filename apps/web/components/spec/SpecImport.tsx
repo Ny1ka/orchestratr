@@ -1,0 +1,276 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { FileText, Upload } from "lucide-react";
+import { type BoardForImport, parseSpec, previewImport, SPEC_MAX_BYTES, type SpecPlan, TASK_STATUS_LABELS } from "@orchestratr/core";
+import { Command } from "@/components/setup/Command";
+import { COMPARE_PROMPT } from "@/lib/agent-prompts";
+import type { ImportedSpec } from "@/lib/types";
+import { findSpecFiles, importSpec, readSpecFile, type SpecFile, type SpecImportResult } from "@/lib/spec-actions";
+
+export interface SpecImportProps {
+  projectId: string;
+  slug: string;
+  basePath: string;
+  /** The connected repository, to look for a spec in. */
+  repo: string | null;
+  canImport: boolean;
+  spec: ImportedSpec | null;
+  board: BoardForImport;
+}
+
+interface Loaded {
+  source: "repo" | "upload";
+  path: string | null;
+  content: string;
+  plan: SpecPlan;
+}
+
+function kb(bytes: number): string {
+  return bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024)} KB`;
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+function importedLine(spec: ImportedSpec): string {
+  const from = spec.path ?? (spec.source === "agent" ? "Claude Code's reading of the spec" : "an uploaded spec");
+  const when = new Date(spec.imported_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `The board was last filled in from ${from} on ${when}.`;
+}
+
+/**
+ * Bringing a spec into the board, like importing a calendar file: find it (in the repo, or the person's own file),
+ * preview what it adds, then merge. Importing again only adds what's new and moves tasks forward.
+ */
+export function SpecImport({ projectId, slug, basePath, repo, canImport, spec, board }: SpecImportProps) {
+  const [files, setFiles] = useState<SpecFile[] | null>(repo ? null : []);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [pasting, setPasting] = useState(false);
+  const [pasted, setPasted] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<Extract<SpecImportResult, { ok: true }> | null>(null);
+  const [pending, startTransition] = useTransition();
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!repo || !canImport) return;
+    let live = true;
+    void findSpecFiles(projectId).then((found) => {
+      if (!live) return;
+      setFiles(found.files);
+      setSearchFailed(found.error);
+    });
+    return () => {
+      live = false;
+    };
+  }, [projectId, repo, canImport]);
+
+  const preview = useMemo(() => (loaded ? previewImport(loaded.plan, board) : null), [loaded, board]);
+  const taskTotal = loaded ? loaded.plan.phases.reduce((sum, phase) => sum + phase.tasks.length, 0) : 0;
+
+  function load(source: Loaded["source"], path: string | null, content: string) {
+    const plan = parseSpec(content);
+    setResult(null);
+    if (plan.phases.every((phase) => phase.tasks.length === 0)) {
+      setLoaded(null);
+      setError(`No phases or tasks were found in ${path ?? "that text"}. Claude Code can read it instead (below).`);
+      return;
+    }
+    setError(null);
+    setLoaded({ source, path, content, plan });
+  }
+
+  function pickRepoFile(path: string) {
+    setError(null);
+    startTransition(async () => {
+      const read = await readSpecFile(projectId, path);
+      if ("error" in read) setError(read.error);
+      else load("repo", path, read.content);
+    });
+  }
+
+  function pickUpload(file: File | undefined) {
+    if (!file) return;
+    if (file.size > SPEC_MAX_BYTES) {
+      setError("That file is over 512 KB. Import a shorter spec.");
+      return;
+    }
+    void file.text().then((text) => load("upload", file.name, text));
+  }
+
+  function runImport() {
+    if (!loaded) return;
+    startTransition(async () => {
+      const outcome = await importSpec(projectId, slug, { source: loaded.source, path: loaded.path, content: loaded.content });
+      if (outcome.ok) {
+        setResult(outcome);
+        setLoaded(null);
+        setPasting(false);
+        setPasted("");
+      } else setError(outcome.error);
+    });
+  }
+
+  if (!canImport) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="body m-0 text-muted">{spec ? importedLine(spec) : "No spec has been imported yet."} Owners and builders can import one.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="spec-import">
+      {spec && !result ? <p className="caption m-0 text-muted">{importedLine(spec)} Importing again only adds what&rsquo;s new.</p> : null}
+
+      {result ? (
+        <div role="status" className="spec-import__result">
+          <p className="body m-0">
+            Imported: {plural(result.phasesAdded, "new phase")} and {plural(result.tasksAdded, "new task")}
+            {result.tasksAdvanced > 0 ? `, ${result.tasksAdvanced} moved forward` : ""}
+            {result.tasksUnchanged > 0 ? `, ${result.tasksUnchanged} already up to date` : ""}.
+          </p>
+          <Link href={`${basePath}/board`} className="orx-btn orx-btn--primary self-start">
+            Open the board
+          </Link>
+        </div>
+      ) : null}
+
+      {loaded && preview ? (
+        <div className="spec-import__preview" aria-label="Import preview">
+          <div className="flex items-center gap-2">
+            <FileText size={16} aria-hidden className="text-muted" />
+            <span className="title min-w-0 flex-1 truncate">{loaded.path ?? "Pasted spec"}</span>
+            <span className="caption text-muted orx-num">
+              {plural(loaded.plan.phases.length, "phase")}, {plural(taskTotal, "task")}
+            </span>
+          </div>
+          <ol className="spec-import__phases">
+            {loaded.plan.phases.map((phase) => {
+              const done = phase.tasks.filter((task) => task.status === "done").length;
+              return (
+                <li key={phase.key}>
+                  <details>
+                    <summary className="spec-import__phase">
+                      <span className="min-w-0 flex-1 truncate">{phase.name}</span>
+                      <span className="caption text-muted orx-num">
+                        {done > 0 ? `${done} of ${phase.tasks.length} done` : plural(phase.tasks.length, "task")}
+                      </span>
+                    </summary>
+                    <ul className="spec-import__tasks">
+                      {phase.tasks.map((task) => (
+                        <li key={task.key}>
+                          <span className="min-w-0 flex-1">{task.title}</span>
+                          <span className={`orx-pill ${task.status === "done" ? "orx-pill--sync" : task.status === "backlog" ? "orx-pill--neutral" : "orx-pill--review"}`}>
+                            {TASK_STATUS_LABELS[task.status]}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="caption m-0 text-muted">
+            Adds {plural(preview.phasesAdded, "phase")} and {plural(preview.tasksAdded, "task")}
+            {preview.tasksAdvanced > 0 ? `, moves ${preview.tasksAdvanced} forward` : ""}
+            {preview.tasksUnchanged > 0 ? `, leaves ${preview.tasksUnchanged} as they are` : ""}.
+            {preview.phasesReplaced.length > 0 ? ` Replaces the empty starter phases (${preview.phasesReplaced.join(", ")}).` : ""} Nothing on the board is deleted.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="orx-btn orx-btn--primary" disabled={pending} onClick={runImport}>
+              {pending ? "Importing…" : "Import into the board"}
+            </button>
+            <button type="button" className="orx-btn orx-btn--ghost" disabled={pending} onClick={() => setLoaded(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {repo ? (
+            files === null ? (
+              <p className="caption m-0 text-muted">Looking for a spec in {repo}…</p>
+            ) : files.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <p className="body m-0 text-muted">Found in {repo}:</p>
+                <ul className="repo-picker m-0 list-none p-0">
+                  {files.map((file) => (
+                    <li key={file.path}>
+                      <button type="button" className="repo-picker__option spec-import__file" disabled={pending} onClick={() => pickRepoFile(file.path)}>
+                        <FileText size={14} aria-hidden className="text-muted" />
+                        <span className="repo-picker__name">{file.path}</span>
+                        <span className="caption text-muted orx-num">{kb(file.size)}</span>
+                        <span className="caption text-text">Preview</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="body m-0 text-muted">
+                {searchFailed
+                  ? `Orchestratr couldn't look through ${repo} just now. Add the spec yourself instead.`
+                  : `There's no spec in ${repo} yet (a master prompt, SPEC.md, PRD or roadmap). Add yours: it stays in Orchestratr, not the repo.`}
+              </p>
+            )
+          ) : (
+            <p className="body m-0 text-muted">Add the spec you&rsquo;re building to: a master prompt, PRD or roadmap in Markdown.</p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="orx-btn" disabled={pending} onClick={() => fileInput.current?.click()}>
+              <Upload size={14} aria-hidden /> Upload a .md file
+            </button>
+            <button type="button" className="orx-btn orx-btn--ghost" disabled={pending} onClick={() => setPasting((value) => !value)} aria-expanded={pasting}>
+              Paste it instead
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".md,.markdown,.mdx,.txt,text/markdown,text/plain"
+              hidden
+              onChange={(event) => {
+                pickUpload(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+          </div>
+          {pasting ? (
+            <div className="flex flex-col gap-2">
+              <label htmlFor="spec-paste" className="caption text-muted">
+                The spec, in Markdown
+              </label>
+              <textarea id="spec-paste" className="input spec-import__paste" rows={8} value={pasted} onChange={(event) => setPasted(event.target.value)} />
+              <button type="button" className="orx-btn self-start" disabled={pasted.trim() === ""} onClick={() => load("upload", null, pasted)}>
+                Preview
+              </button>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {error ? (
+        <p role="alert" className="caption m-0 text-danger">
+          {error}
+        </p>
+      ) : null}
+
+      <details className="spec-import__compare">
+        <summary className="caption cursor-pointer text-muted">Mark what&rsquo;s already built, with Claude Code</summary>
+        <div className="flex flex-col gap-2 pt-2">
+          <p className="caption m-0 text-muted">
+            Orchestratr reads the spec&rsquo;s own ticks (checkboxes, ✅, ~~struck out~~). To compare it with the code instead, connect Claude Code (in the setup guide)
+            and ask it, in the project&rsquo;s folder:
+          </p>
+          <Command value={COMPARE_PROMPT} prose />
+        </div>
+      </details>
+    </div>
+  );
+}

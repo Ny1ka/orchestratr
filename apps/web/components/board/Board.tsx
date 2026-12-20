@@ -13,7 +13,6 @@ import {
   type TaskStatus,
 } from "@orchestratr/core";
 import { BoardColumn, Button, cx, Kbd, TaskCard } from "@orchestratr/ui";
-import { CopyButton } from "@/components/CopyButton";
 import type { MoveTaskAction, SaveTaskAction } from "@/lib/board-actions";
 import type { BoardTaskView, BoardView } from "@/lib/views";
 import { TaskDrawer, type DrawerTarget } from "./TaskDrawer";
@@ -293,9 +292,11 @@ export function Board({ view, basePath, moveTask, saveTask }: BoardProps) {
       {totalTasks === 0 ? (
         <div className="orx-card flex items-center justify-between gap-4 p-4">
           <p className="body m-0 text-muted">
-            No tasks yet. Run <code className="code text-text">orx claim</code> from your agent to start one, or add one with New task.
+            No tasks yet. Fill the board from the project&rsquo;s spec, or add one with New task.
           </p>
-          <CopyButton value="orx claim" />
+          <Link href={`${basePath}/settings#spec`} className="orx-btn">
+            Import the spec
+          </Link>
         </div>
       ) : (
         <div className="board-grid" role="group" aria-label="Task board">

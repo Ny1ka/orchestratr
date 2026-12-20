@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { TaskStatus } from "@orchestratr/core";
+import type { SpecPlan, TaskStatus } from "@orchestratr/core";
 import type { SessionStore } from "../session";
 import type {
   ActiveWork,
@@ -9,7 +9,9 @@ import type {
   CoordinationApi,
   LastMerge,
   MergeStatus,
+  PlanImportSummary,
   ProjectContext,
+  ProjectSpec,
   ProjectSummary,
   SyncReportRecord,
   TaskListing,
@@ -146,6 +148,17 @@ export class SupabaseCoordinationApi implements CoordinationApi {
 
   lastMerge(projectId: string): Promise<LastMerge | null> {
     return this.rpc("last_merge", { target_project_id: projectId });
+  }
+
+  async getSpec(projectId: string): Promise<ProjectSpec | null> {
+    await this.currentUserId();
+    const { data, error } = await this.client.from("project_specs").select("source, path, content, imported_at").eq("project_id", projectId).maybeSingle();
+    if (error) fail("spec", error);
+    return (data as ProjectSpec | null) ?? null;
+  }
+
+  importPlan(projectId: string, plan: SpecPlan, spec?: { source: ProjectSpec["source"]; path: string | null; content: string }): Promise<PlanImportSummary> {
+    return this.rpc("import_project_plan", { target_project_id: projectId, plan, spec: spec ?? null });
   }
 
   subscribe(projectId: string, onChange: () => void): () => void {

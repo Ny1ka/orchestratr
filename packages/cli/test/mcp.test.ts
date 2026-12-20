@@ -66,6 +66,8 @@ describe("MCP server", () => {
         "claim_task",
         "declare_files",
         "get_project_context",
+        "get_spec",
+        "import_plan",
         "list_tasks",
         "log_progress",
         "record_contract_change",
@@ -143,6 +145,26 @@ describe("MCP server", () => {
     expect(theirs.contract_changes).toMatchObject([{ name: "RoundEnded", acknowledged: false }]);
     const again = JSON.parse((await codex.call("get_project_context")).text) as { contract_changes: { acknowledged: boolean }[] };
     expect(again.contract_changes[0]!.acknowledged).toBe(true);
+  });
+
+  it("lets an agent read the spec and fill the board from it, without duplicates on a second run", async () => {
+    const claude = await connectAgent(f.nia, "claude-code");
+    const before = JSON.parse((await claude.call("get_spec")).text) as { spec: unknown; tasks: unknown[] };
+    expect(before.spec).toBeNull();
+
+    const plan = {
+      phases: [{ name: "M5 Live ops", tasks: [{ title: "Daily quests", description: "Three quests a day.", status: "ready" }, { title: "Season pass", status: "backlog" }] }],
+      spec_path: "docs/SPEC.md",
+      spec_markdown: "# Blockstrike\n## M5 Live ops\n- Daily quests\n- Season pass\n",
+    };
+    const first = await claude.call("import_plan", plan);
+    expect(first).toEqual({ isError: false, text: expect.stringContaining("1 new phase, 2 new tasks") });
+    const again = await claude.call("import_plan", plan);
+    expect(again.text).toContain("0 new phases, 0 new tasks");
+
+    const after = JSON.parse((await claude.call("get_spec")).text) as { spec: { from: string; markdown: string }; tasks: { title: string; status: string; phase: string }[] };
+    expect(after.spec).toMatchObject({ from: "docs/SPEC.md", markdown: plan.spec_markdown });
+    expect(after.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ title: "Daily quests", status: "ready", phase: "M5 Live ops" })]));
   });
 
   it("explains refusals instead of failing silently", async () => {

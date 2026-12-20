@@ -14,9 +14,9 @@ export default async function DevSetupPage({ searchParams }: { searchParams: Pro
     repoNamed: true,
     githubLinked: done >= 2,
     repoSetUp: done >= 2,
-    taskCount: done >= 3 ? 29 : 0,
-    memberCount: done >= 4 ? 3 : 1,
-    anyoneClaimed: done >= 5,
+    boardSeen: done >= 3,
+    invitesSeen: done >= 4,
+    agentsReady: done >= 5,
     iClaimed: done >= 5,
   };
   return (
@@ -28,6 +28,12 @@ export default async function DevSetupPage({ searchParams }: { searchParams: Pro
       repos={{ configured: true, error: false, repos: [{ fullName: "ny1ka/skyrun", defaultBranch: "main", private: true, shared: false }, { fullName: "sam/coop-game", defaultBranch: "main", private: true, shared: true }], appSlug: "orchestratr-app" }}
       orx={{ signedIn: done >= 5, canSignIn: true }}
       githubResult={null}
+      specState={{
+        spec: done >= 3 ? { source: "repo", path: "docs/SPEC.md", imported_at: "2026-12-18T15:00:00Z" } : null,
+        board: done >= 3
+          ? { phases: snapshot.phases.map((phase) => ({ name: phase.name, specKey: null, taskCount: snapshot.tasks.filter((task) => task.phase_id === phase.id).length })), tasks: snapshot.tasks.map((task) => ({ title: task.title, specKey: null, status: task.status })) }
+          : { phases: snapshot.phases.map((phase) => ({ name: phase.name, specKey: null, taskCount: 0 })), tasks: [] },
+      }}
     />
   );
 }

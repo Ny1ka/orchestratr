@@ -6,7 +6,7 @@ import { handleGitHubLink, type LinkDeps, type LinkProject, type ReachableInstal
 import { handleGitHubWebhook, MAX_BODY_BYTES } from "../functions/_shared/github-webhook.ts";
 
 const FUNCTION_URL = "https://ref.supabase.co/functions/v1/github-link";
-const PROJECT: LinkProject = { id: "p1", slug: "skyrun", name: "Skyrun", template: "roblox", repo_full_name: null, default_branch: "main" };
+const PROJECT: LinkProject = { id: "p1", slug: "skyrun", name: "Skyrun", template: "roblox", repo_full_name: null, default_branch: "main", github_installation_id: null };
 const KEY = "sb_publishable_14pHPcRMTBmcNTKOzm5qFQ_GlcEVEAX";
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
 
@@ -403,6 +403,45 @@ describe("github-link: repositories shared with a collaborator", () => {
     const response = await handleGitHubLink(new Request(`${FUNCTION_URL}/setup?installation_id=55&setup_action=install`), deps);
     expect(response.status).toBe(200);
     expect(await response.text()).toMatch(/Find repositories shared with me/);
+  });
+});
+
+describe("github-link: finding the spec in the repo", () => {
+  const linked = { ...PROJECT, repo_full_name: "Ny1ka/skyrun", github_installation_id: 77 };
+  function withRepo() {
+    const made = setup();
+    made.deps.store.project = async (id) => (id === "p1" ? linked : null);
+    const baseFetch = made.deps.fetch;
+    made.deps.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://api.github.com/repos/Ny1ka/skyrun/git/trees/main?recursive=1") {
+        return Response.json({ tree: [
+          { path: "README.md", type: "blob", size: 900 },
+          { path: "docs/SPEC.md", type: "blob", size: 4000 },
+          { path: "docs", type: "tree" },
+        ] });
+      }
+      if (url === "https://api.github.com/repos/Ny1ka/skyrun/contents/docs/SPEC.md?ref=main") {
+        return Response.json({ type: "file", encoding: "base64", size: 30, content: Buffer.from("## Phase 1: Core\n- Movement ✅\n").toString("base64") });
+      }
+      return baseFetch(input, init);
+    }) as typeof fetch;
+    return made;
+  }
+
+  it("lists spec-like files and reads one, for the owner only", async () => {
+    const { deps } = withRepo();
+    expect((await post(deps, "spec-files", "owner-jwt", { projectId: "p1" })).body).toEqual({ files: [{ path: "docs/SPEC.md", size: 4000 }] });
+    expect((await post(deps, "spec-file", "owner-jwt", { projectId: "p1", path: "docs/SPEC.md" })).body).toEqual({ path: "docs/SPEC.md", content: "## Phase 1: Core\n- Movement ✅\n" });
+    expect((await post(deps, "spec-file", "ben-jwt", { projectId: "p1", path: "docs/SPEC.md" })).body.result).toBe("not-owner");
+  });
+
+  it("refuses strangers, other file types and paths that climb out", async () => {
+    const { deps } = withRepo();
+    expect((await post(deps, "spec-files", null, { projectId: "p1" })).status).toBe(401);
+    expect((await post(deps, "spec-file", "owner-jwt", { projectId: "p1", path: "../secrets.md" })).status).toBe(400);
+    expect((await post(deps, "spec-file", "owner-jwt", { projectId: "p1", path: ".env" })).status).toBe(400);
+    expect((await post(setup().deps, "spec-files", "owner-jwt", { projectId: "p1" })).body.result).toBe("no-access");
   });
 });
 

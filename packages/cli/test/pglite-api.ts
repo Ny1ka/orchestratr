@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { PGlite } from "@electric-sql/pglite";
-import type { TaskStatus } from "@orchestratr/core";
+import type { SpecPlan, TaskStatus } from "@orchestratr/core";
 import { asService, asUser } from "../../../supabase/tests/harness";
 import type {
   ActiveWork,
@@ -10,7 +10,9 @@ import type {
   CoordinationApi,
   LastMerge,
   MergeStatus,
+  PlanImportSummary,
   ProjectContext,
+  ProjectSpec,
   ProjectSummary,
   SyncReportRecord,
   TaskListing,
@@ -164,6 +166,19 @@ export class PgliteCoordinationApi implements CoordinationApi {
 
   lastMerge(projectId: string): Promise<LastMerge | null> {
     return this.one(`select public.last_merge($1) as value`, [projectId]);
+  }
+
+  async getSpec(projectId: string): Promise<ProjectSpec | null> {
+    const result = await this.server.run(this.userId, (db) =>
+      db.query<ProjectSpec>(`select source, path, content, imported_at::text from public.project_specs where project_id = $1`, [projectId]),
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async importPlan(projectId: string, plan: SpecPlan, spec?: { source: ProjectSpec["source"]; path: string | null; content: string }): Promise<PlanImportSummary> {
+    const value = await this.one<PlanImportSummary>(`select public.import_project_plan($1, $2::jsonb, $3::jsonb) as value`, [projectId, JSON.stringify(plan), spec ? JSON.stringify(spec) : null]);
+    this.server.changed(projectId);
+    return value;
   }
 
   subscribe(projectId: string, onChange: () => void): () => void {

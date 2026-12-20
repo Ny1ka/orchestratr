@@ -10,7 +10,7 @@ export default async function DevProjectHomePage({ searchParams }: { searchParam
   const { range, setup } = await searchParams;
   const now = new Date();
   const snapshot = demoSnapshot(now);
-  const facts = setup === "partial" ? { ...demoSetupFacts(), githubLinked: false, anyoneClaimed: false, iClaimed: false } : demoSetupFacts();
+  const facts = setup === "partial" ? { ...demoSetupFacts(), githubLinked: false, boardSeen: false, invitesSeen: false, agentsReady: false, iClaimed: false } : demoSetupFacts();
   const view = buildHomeView(snapshot, "owner", now, {
     merges: demoChartMerges(now),
     releases: demoChartReleases(now),

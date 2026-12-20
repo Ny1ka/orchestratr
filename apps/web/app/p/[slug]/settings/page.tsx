@@ -7,7 +7,9 @@ import { GitHubSection } from "@/components/settings/GitHubSection";
 import { listMyRepos } from "@/lib/github-actions";
 import { parseLinkResult } from "@/lib/github-link";
 import { PhaseEditor } from "@/components/settings/PhaseEditor";
-import { getInvites, getMyRole, getProjectSnapshot, requireUser } from "@/lib/data";
+import { SeenMarker } from "@/components/setup/SeenMarker";
+import { SpecImport } from "@/components/spec/SpecImport";
+import { getInvites, getMyRole, getMySetupMarks, getProjectSnapshot, getSpecState, requireUser } from "@/lib/data";
 import { formatRelativeExpiry } from "@/lib/format";
 import { revokeInvite } from "./actions";
 import { addArea, addAsset, deleteArea, updateArea } from "./area-actions";
@@ -27,7 +29,7 @@ export default async function SettingsPage({
   const [{ slug }, { github }] = await Promise.all([params, searchParams]);
   const [snapshot, user] = await Promise.all([getProjectSnapshot(slug), requireUser()]);
   const { project } = snapshot;
-  const myRole = await getMyRole(project.id);
+  const [myRole, specState, marks] = await Promise.all([getMyRole(project.id), getSpecState(project.id), getMySetupMarks(project.id)]);
   const taskCounts: Record<string, number> = {};
   for (const task of snapshot.tasks) if (task.phase_id) taskCounts[task.phase_id] = (taskCounts[task.phase_id] ?? 0) + 1;
   const areaTaskCounts: Record<string, number> = {};
@@ -48,6 +50,24 @@ export default async function SettingsPage({
       </section>
 
       <GitHubSection project={project} canEdit={isOwner} result={parseLinkResult(github)} repos={repos} />
+
+      <section id="spec" className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="spec-heading">
+        <div className="flex flex-col gap-1">
+          <h2 id="spec-heading" className="label m-0">
+            Spec
+          </h2>
+          <p className="caption m-0 text-muted">The phases and tasks come from the spec you&rsquo;re building to. Import it again whenever it changes.</p>
+        </div>
+        <SpecImport
+          projectId={project.id}
+          slug={project.slug}
+          basePath={`/p/${project.slug}`}
+          repo={isOwner && project.repo_setup_at ? project.repo_full_name : null}
+          canImport={myRole === "owner" || myRole === "builder"}
+          spec={specState.spec}
+          board={specState.board}
+        />
+      </section>
 
       <section className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="phases-heading">
         <div className="flex flex-col gap-1">
@@ -94,6 +114,7 @@ export default async function SettingsPage({
 
       {isOwner ? (
         <section id="invites" className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="invites-heading">
+          <SeenMarker projectId={project.id} slug={project.slug} which="invites" already={marks.has("invites")} whenVisible />
           <div className="flex flex-col gap-1">
             <h2 id="invites-heading" className="label m-0">
               Invites

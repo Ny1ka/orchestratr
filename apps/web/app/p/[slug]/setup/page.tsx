@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { setupProgress } from "@orchestratr/core";
 import { SetupGuide } from "@/components/setup/SetupGuide";
-import { getMyRole, getProjectSnapshot, getSetupFacts, requireUser } from "@/lib/data";
+import { getMyRole, getProjectSnapshot, getSetupFacts, getSpecState, requireUser } from "@/lib/data";
 import { listMyRepos } from "@/lib/github-actions";
 import { parseLinkResult } from "@/lib/github-link";
-import { canSignInOrx, orxSignedInAs } from "@/lib/orx-signin";
+import { canSignInOrx } from "@/lib/orx-signin";
 
 export const metadata: Metadata = { title: "Setup" };
 
@@ -17,11 +17,11 @@ export default async function SetupPage({
 }) {
   const [{ slug }, { github }] = await Promise.all([params, searchParams]);
   const [user, snapshot] = await Promise.all([requireUser(), getProjectSnapshot(slug)]);
-  const [role, facts] = await Promise.all([getMyRole(snapshot.project.id), getSetupFacts(snapshot, user.id)]);
+  const [role, facts, specState] = await Promise.all([getMyRole(snapshot.project.id), getSetupFacts(snapshot, user.id), getSpecState(snapshot.project.id)]);
   const myRole = role ?? "viewer";
   const needsRepo = myRole === "owner" && !(facts.githubLinked && facts.repoNamed);
   const repos = needsRepo ? await listMyRepos() : null;
-  const orx = { signedIn: orxSignedInAs() === user.id, canSignIn: canSignInOrx() };
+  const orx = { signedIn: facts.agentsReady, canSignIn: canSignInOrx() };
   return (
     <SetupGuide
       project={snapshot.project}
@@ -31,6 +31,7 @@ export default async function SetupPage({
       repos={repos}
       orx={orx}
       githubResult={parseLinkResult(github)}
+      specState={specState}
     />
   );
 }

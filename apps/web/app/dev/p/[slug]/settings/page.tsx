@@ -5,6 +5,7 @@ import { DeleteProjectSection } from "@/components/settings/DeleteProjectSection
 import { GitHubSection } from "@/components/settings/GitHubSection";
 import { LeaveProjectButton } from "@/components/settings/LeaveProjectButton";
 import { PhaseEditor } from "@/components/settings/PhaseEditor";
+import { SpecImport } from "@/components/spec/SpecImport";
 import { assertDevPreview } from "@/lib/dev";
 import { demoSnapshot } from "@/lib/fixtures";
 
@@ -24,6 +25,23 @@ export default async function DevSettingsPage({ searchParams }: { searchParams: 
       {deleting ? <DeletionBanner project={project} members={snapshot.members} approvals={new Set([owner!.user.id])} me={builder!.user.id} /> : null}
       <h1 className="heading m-0">Settings</h1>
       <GitHubSection project={snapshot.project} canEdit result={null} repos={{ configured: true, error: false, repos: [{ fullName: "example/blockstrike", defaultBranch: "main", private: true, shared: false }], appSlug: "orchestratr-app" }} />
+      <section id="spec" className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="spec-heading">
+        <h2 id="spec-heading" className="label m-0">
+          Spec
+        </h2>
+        <SpecImport
+          projectId={snapshot.project.id}
+          slug={snapshot.project.slug}
+          basePath={`/dev/p/${snapshot.project.slug}`}
+          repo={null}
+          canImport
+          spec={{ source: "repo", path: "docs/SPEC.md", imported_at: "2026-12-18T15:00:00Z" }}
+          board={{
+            phases: snapshot.phases.map((phase) => ({ name: phase.name, specKey: null, taskCount: taskCounts[phase.id] ?? 0 })),
+            tasks: snapshot.tasks.map((task) => ({ title: task.title, specKey: null, status: task.status })),
+          }}
+        />
+      </section>
       <section className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="phases-heading">
         <h2 id="phases-heading" className="label m-0">
           Phases

@@ -25,7 +25,7 @@ Deno.serve((request) => {
         return data.user?.id ?? null;
       },
       async project(projectId) {
-        const { data } = await db.from("projects").select("id, slug, name, template, repo_full_name, default_branch").eq("id", projectId).is("deleted_at", null).maybeSingle();
+        const { data } = await db.from("projects").select("id, slug, name, template, repo_full_name, default_branch, github_installation_id").eq("id", projectId).is("deleted_at", null).maybeSingle();
         return data;
       },
       async role(projectId, userId) {

@@ -286,3 +286,19 @@ a { color: inherit; }
 .settings-section { display: flex; flex-direction: column; gap: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-6); }
 .settings-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
 .settings-row:last-child { border-bottom: 0; }
+
+/* Importing a spec into the board */
+.spec-import { display: flex; flex-direction: column; gap: var(--space-3); }
+.spec-import__file { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: none; text-align: left; color: inherit; font: inherit; }
+.spec-import__file:disabled { cursor: progress; opacity: 0.7; }
+.spec-import__preview { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.spec-import__phases { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.spec-import__phases > li { border-bottom: 1px solid var(--border); }
+.spec-import__phases > li:last-child { border-bottom: 0; }
+.spec-import__phase { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); cursor: pointer; font: 500 13px/20px var(--font-sans); }
+.spec-import__phase:hover { background: var(--surface-raised); }
+.spec-import__tasks { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0 var(--space-3) var(--space-3) var(--space-6); list-style: none; }
+.spec-import__tasks > li { display: flex; align-items: center; gap: var(--space-2); font: 400 13px/20px var(--font-sans); }
+.spec-import__result { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--signal-soft); }
+.spec-import__paste { width: 100%; min-height: 160px; resize: vertical; font: 400 13px/20px var(--font-mono); }
+.setup-command--prose code { overflow-x: visible; white-space: normal; padding: var(--space-1) 0; }

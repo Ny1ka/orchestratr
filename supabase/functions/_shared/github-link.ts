@@ -10,6 +10,8 @@
 //   GET  /callback records every installation the person can reach, then sends the browser back to the app
 //   POST /repos    signed in: the repos the person can link
 //   POST /connect  signed in, project owner: link a repo to the project and commit the setup files
+//   POST /spec-files  signed in, project owner: Markdown files in the project's repo that look like a spec
+//   POST /spec-file   signed in, project owner: one of those files' text, to import
 //
 // Collaborators: GitHub lets only a repository's owner install an App on it. Someone with write access to a repo
 // whose owner installed the App sees it too: /callback asks GitHub, with the person's own token, which repositories
@@ -17,6 +19,7 @@
 import { signInstallState, verifyInstallState } from "../../../packages/core/src/signing.ts";
 import { githubAppJwt } from "../../../packages/core/src/github-app-auth.ts";
 import { parseRepoInput, planRepoSetup, repoSetupPaths, type ProjectConfig } from "../../../packages/core/src/repo-setup.ts";
+import { SPEC_MAX_BYTES, specCandidates } from "../../../packages/core/src/spec.ts";
 import { commitFiles, type GitHubFiles } from "./github-repo.ts";
 
 export type LinkResult = "connected" | "requested" | "not-configured" | "expired" | "not-owner" | "failed";
@@ -40,6 +43,7 @@ export interface LinkProject {
   template: string;
   repo_full_name: string | null;
   default_branch: string;
+  github_installation_id: number | null;
 }
 
 /** Database and auth lookups, made with the service role. */
@@ -472,11 +476,65 @@ async function connect(request: Request, deps: LinkDeps): Promise<Response> {
   }
 }
 
+/**
+ * The project's repo and a token for it, when the caller owns a connected project. Owners only: the App's token can read
+ * a private repo, and a builder on Orchestratr isn't necessarily a collaborator on GitHub (they can upload a spec instead).
+ */
+async function projectRepo(request: Request, deps: LinkDeps): Promise<{ repo: string; branch: string; token: string; body: Record<string, unknown> } | Response> {
+  if (request.method !== "POST") return json({ error: "Use POST." }, 405);
+  const userId = await signedInUser(request, deps);
+  if (!userId) return json({ error: "Sign in again." }, 401);
+  if (!deps.config) return json({ result: "not-configured" satisfies LinkResult });
+  const body = await readBody(request);
+  const project = typeof body.projectId === "string" ? await deps.store.project(body.projectId) : null;
+  const role = project ? await deps.store.role(project.id, userId) : null;
+  if (!project || role !== "owner") return json({ result: "not-owner" satisfies LinkResult });
+  if (!project.repo_full_name || !project.github_installation_id) return json({ result: "no-access" });
+  const token = await installationToken(deps, deps.config, project.github_installation_id);
+  if (!token) return json({ result: "no-access" });
+  return { repo: project.repo_full_name, branch: project.default_branch, token, body };
+}
+
+/** POST /spec-files { projectId }: the repo's Markdown files that look like a spec (none for a repo with only a README). */
+async function specFiles(request: Request, deps: LinkDeps): Promise<Response> {
+  const found = await projectRepo(request, deps);
+  if (found instanceof Response) return found;
+  const tree = await githubJson<{ tree?: { path?: string; type?: string; size?: number }[] }>(
+    deps,
+    `https://api.github.com/repos/${found.repo}/git/trees/${encodeURIComponent(found.branch)}?recursive=1`,
+    found.token,
+  );
+  if (!tree) return json({ files: [] });
+  const files = (tree.tree ?? []).flatMap((entry) => (entry.type === "blob" && entry.path ? [{ path: entry.path, size: entry.size ?? 0 }] : []));
+  return json({ files: specCandidates(files).slice(0, 8).map(({ path, size }) => ({ path, size })) });
+}
+
+/** POST /spec-file { projectId, path }: a Markdown file's text from the default branch. */
+async function specFile(request: Request, deps: LinkDeps): Promise<Response> {
+  const found = await projectRepo(request, deps);
+  if (found instanceof Response) return found;
+  const path = found.body.path;
+  if (typeof path !== "string" || !/\.(md|markdown|mdx)$/i.test(path) || path.length > 500 || path.split("/").some((part) => part === ".." || part === "")) {
+    return json({ error: "Pick a Markdown file." }, 400);
+  }
+  const file = await githubJson<{ type?: string; encoding?: string; content?: string; size?: number }>(
+    deps,
+    `https://api.github.com/repos/${found.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(found.branch)}`,
+    found.token,
+  );
+  if (!file || file.type !== "file" || file.encoding !== "base64" || typeof file.content !== "string") return json({ error: "That file couldn't be read." }, 404);
+  if ((file.size ?? 0) > SPEC_MAX_BYTES) return json({ error: "That file is too big to import." }, 413);
+  const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), (char) => char.charCodeAt(0));
+  return json({ path, content: new TextDecoder().decode(bytes) });
+}
+
 export async function handleGitHubLink(request: Request, deps: LinkDeps): Promise<Response> {
   const url = new URL(request.url);
   const route = url.pathname.replace(/\/+$/, "").split("/").pop();
   if (route === "start") return start(request, deps);
   if (route === "discover") return discover(request, deps);
+  if (route === "spec-files") return specFiles(request, deps);
+  if (route === "spec-file") return specFile(request, deps);
   if (route === "repos") return repos(request, deps);
   if (route === "connect") return connect(request, deps);
   if (request.method !== "GET") return text("Not found.", 404);

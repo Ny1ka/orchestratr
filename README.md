@@ -31,15 +31,29 @@ Orchestratr is one desktop app. There is no website: the app carries the whole d
 
 | Who | Steps |
 | --- | --- |
-| **The project owner** | Install the app and sign in with GitHub → connect GitHub and choose which repositories Orchestratr can see → name the project, pick its repository and a template → add tasks → invite the team → ask a coding agent to claim the first task |
-| **A teammate** | Install the app → open the invite link, or paste the invite code under **Join a project** → open the repository in GitHub Desktop → ask a coding agent to claim a task |
+| **The project owner** | Install the app and sign in with GitHub → connect GitHub and choose which repositories Orchestratr can see → name the project, pick its repository and a template → import the spec into the board → look over the board and the invites → (optional) connect Claude Code |
+| **A teammate** | Install the app → open the invite link, or paste the invite code under **Join a project** → look over the board → (optional) open the repository in GitHub Desktop and connect Claude Code |
 | **A viewer** | Install the app and join: they follow along in it |
 
 An invite is a message to send however you like. It has the download link, an `orchestratr://join/…` link that opens the app on the join screen, and a code to paste in the app instead.
 
 Nobody needs a terminal. When a project is created, Orchestratr links the repository and commits its setup files to it (agent rules in `CLAUDE.md` and `AGENTS.md`, `.mcp.json`, `.codex/config.toml`, a Claude Code hook, `.orx/project.json`, and on Roblox projects the starter files) in one commit, through the GitHub App. Signing in to the app signs this computer's `orx` in too, and `orx` adds its git hooks the first time an agent runs it in the repository.
 
-The guide opens by itself after you create a project or accept an invite. The home page shows a **Finish setting up** card until it's done, and the guide stays in the project menu after that. Steps Orchestratr can check itself (GitHub connected, tasks added, team invited, first claim) turn green on their own. Steps on your own computer turn green with your first claim.
+The guide opens by itself after you create a project or accept an invite. The home page shows a **Finish setting up** card until it's done, and the guide stays in the project menu after that. Steps turn green on their own: GitHub connected, the board opened, the invites opened. Nobody has to invite anyone or add a task, since a project can be one person working from a spec. Connecting a coding agent and getting the code are optional steps: they explain how, and turn green once this computer's agents are signed in or you claim a task.
+
+### Building the board from a spec
+
+Nobody types tickets in. The board comes from the spec you're building to (a master prompt, PRD or roadmap in Markdown), the way a calendar app imports an `.ics` file:
+
+1. **Find it.** Orchestratr looks through the connected repository for Markdown that reads like a spec (`*master prompt*.md`, `SPEC.md`, `PRD.md`, `ROADMAP.md`, `docs/plan.md`…; never the README, changelog or agent rules). If there's only a README, upload your `.md` file or paste it.
+2. **Preview it.** Phases come from milestones and phase headings (or bold "Milestone 1:" bullets); tasks come from their lists and checklists. Ticked boxes, ✅ and ~~struck-out~~ items are Done; 🚧 is In progress; the first unfinished phase's tasks are Ready. The preview shows every phase and task and what the import adds.
+3. **Import it.** New phases and tasks are added; tasks already on the board match by name and only move forward (Ready → Done, never back), and claimed tasks are left alone. Nothing is deleted except the template's empty starter phases the first time. Phase statuses and progress follow. Import again whenever the spec changes (Settings → Spec): it only adds what's new.
+
+To mark what's already built by looking at the code, ask Claude Code in the project folder: *"Use orchestratr's get_spec to read this project's spec, compare it with the code, and send every phase and task with import_plan, marking what's already built as done."*
+
+### Connecting Claude Code
+
+The repository already has Orchestratr's settings (`.mcp.json`), so opening Claude Code in the project folder asks once to use the `orchestratr` server (or run `claude mcp add orchestratr -- orx mcp`). Then *"Check orchestratr for tasks, claim the next ready one and start on it"* is enough: it reads the board, claims a task, works on the task's own branch and hands it to the merge queue. Codex reads `.codex/config.toml` the same way.
 
 | Owner's guide | A teammate's guide (light theme) |
 | --- | --- |
@@ -166,7 +180,7 @@ GitHub only. **Continue with GitHub in your browser** opens your default browser
 - Bounces explain themselves: conflicting files and hunks, the other tasks that touched those files, failed checks.
 - Version tags become releases with generated changelogs. A pull request merged by hand still closes its task.
 
-**For agents**: an MCP server (`orx mcp`) with `get_project_context`, `list_tasks`, `claim_task`, `release_task`, `update_task`, `declare_files`, `check_conflicts`, `record_contract_change`, `request_merge` and `log_progress`. Work is attributed to the agent from its MCP client name. The setup commit puts the rules every agent should follow into `CLAUDE.md` and `AGENTS.md`.
+**For agents**: an MCP server (`orx mcp`) with `get_project_context`, `get_spec`, `import_plan`, `list_tasks`, `claim_task`, `release_task`, `update_task`, `declare_files`, `check_conflicts`, `record_contract_change`, `request_merge` and `log_progress`. Work is attributed to the agent from its MCP client name. The setup commit puts the rules every agent should follow into `CLAUDE.md` and `AGENTS.md`.
 
 ## The Roblox template
 

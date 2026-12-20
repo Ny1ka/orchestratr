@@ -78,34 +78,40 @@ describe("tasks done this week", () => {
 });
 
 describe("setup guide", () => {
-  const fresh: SetupFacts = { repoNamed: false, githubLinked: false, repoSetUp: false, memberCount: 1, taskCount: 0, anyoneClaimed: false, iClaimed: false };
+  const fresh: SetupFacts = { repoNamed: false, githubLinked: false, repoSetUp: false, boardSeen: false, invitesSeen: false, agentsReady: false, iClaimed: false };
+  const connected: SetupFacts = { ...fresh, repoNamed: true, githubLinked: true, repoSetUp: true };
 
-  it("walks an owner from a new project to the first claimed task, with no terminal steps", () => {
+  it("walks an owner through connecting, the board and the invite section, with the agent step optional", () => {
     const start = setupProgress("owner", fresh);
-    expect(start.steps.map((step) => step.id)).toEqual(["create", "github", "plan", "team", "first-task"]);
-    expect(start.steps.map((step) => step.state)).toEqual(["done", "current", "todo", "todo", "todo"]);
-    expect(start).toMatchObject({ done: 1, total: 5, complete: false, current: "github" });
-
-    // Steps done out of order count, and the current step is the first one left.
-    const planned = setupProgress("owner", { ...fresh, taskCount: 4, memberCount: 2 });
-    expect(planned.current).toBe("github");
-    expect(planned.done).toBe(3);
+    expect(start.steps.map((step) => [step.id, step.state, step.optional])).toEqual([
+      ["create", "done", false],
+      ["github", "current", false],
+      ["plan", "todo", false],
+      ["team", "todo", false],
+      ["agents", "todo", true],
+    ]);
+    expect(start).toMatchObject({ done: 1, total: 4, complete: false, current: "github" });
 
     // A linked repo isn't connected until Orchestratr's files are in it.
     expect(setupProgress("owner", { ...fresh, repoNamed: true, githubLinked: true }).current).toBe("github");
-    expect(setupProgress("owner", { ...fresh, repoNamed: true, githubLinked: true, repoSetUp: true }).current).toBe("plan");
-
-    const finished = setupProgress("owner", { repoNamed: true, githubLinked: true, repoSetUp: true, memberCount: 2, taskCount: 4, anyoneClaimed: true, iClaimed: false });
-    expect(finished).toMatchObject({ done: 5, complete: true, current: null });
+    expect(setupProgress("owner", connected).current).toBe("plan");
   });
 
-  it("gives a builder the joining steps, done by their own first claim", () => {
-    const joined = setupProgress("builder", { ...fresh, anyoneClaimed: true, memberCount: 3, taskCount: 5 });
-    expect(joined.steps.map((step) => [step.id, step.state])).toEqual([
-      ["clone", "current"],
-      ["first-task", "todo"],
+  it("finishes without a teammate, a task or a connected agent: looking at the board and invites is enough", () => {
+    const finished = setupProgress("owner", { ...connected, boardSeen: true, invitesSeen: true });
+    expect(finished).toMatchObject({ done: 4, total: 4, complete: true, current: null });
+    expect(finished.steps.find((step) => step.id === "agents")!.state).toBe("todo");
+    expect(setupProgress("owner", { ...connected, boardSeen: true, invitesSeen: true, agentsReady: true }).steps.every((step) => step.state === "done")).toBe(true);
+  });
+
+  it("gives a builder the board to look at, with getting the code and agents optional", () => {
+    const joined = setupProgress("builder", fresh);
+    expect(joined.steps.map((step) => [step.id, step.state, step.optional])).toEqual([
+      ["clone", "todo", true],
+      ["board", "current", false],
+      ["agents", "todo", true],
     ]);
-    expect(setupProgress("builder", { ...fresh, iClaimed: true }).complete).toBe(true);
+    expect(setupProgress("builder", { ...fresh, boardSeen: true }).complete).toBe(true);
   });
 
   it("has nothing for a viewer to set up", () => {
@@ -113,8 +119,6 @@ describe("setup guide", () => {
   });
 
   it("marks which steps Orchestratr can see for itself", () => {
-    const detectable = setupProgress("owner", fresh).steps.filter((step) => step.detectable).map((step) => step.id);
-    expect(detectable).toEqual(["create", "github", "plan", "team", "first-task"]);
     expect(setupProgress("builder", fresh).steps.filter((step) => !step.detectable).map((step) => step.id)).toEqual(["clone"]);
   });
 });

@@ -214,5 +214,5 @@ export function demoChartReleases(now: Date = new Date()): { created_at: string;
 }
 
 export function demoSetupFacts(): SetupFacts {
-  return { repoNamed: true, githubLinked: true, repoSetUp: true, memberCount: 3, taskCount: 29, anyoneClaimed: true, iClaimed: true };
+  return { repoNamed: true, githubLinked: true, repoSetUp: true, boardSeen: true, invitesSeen: true, agentsReady: true, iClaimed: true };
 }

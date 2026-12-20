@@ -5,8 +5,11 @@ import { ProgressBar } from "@orchestratr/ui";
 import { ConnectRepoPanel, RetrySetupButton } from "@/components/github/ConnectRepoPanel";
 import { Command } from "@/components/setup/Command";
 import { OrxSignInButton } from "@/components/setup/OrxSignInButton";
+import { SpecImport } from "@/components/spec/SpecImport";
+import { CLAIM_PROMPT, CLAUDE_MCP_ADD, COMPARE_PROMPT } from "@/lib/agent-prompts";
 import { type GitHubLinkResult, linkResultMessage, type RepoList } from "@/lib/github-link";
-import type { ProjectRow } from "@/lib/types";
+import type { BoardForImport } from "@orchestratr/core";
+import type { ImportedSpec, ProjectRow } from "@/lib/types";
 
 export interface SetupGuideProps {
   project: ProjectRow;
@@ -19,6 +22,8 @@ export interface SetupGuideProps {
   orx: { signedIn: boolean; canSignIn: boolean };
   /** What came back from GitHub, when the page opened from its redirect. */
   githubResult: GitHubLinkResult | null;
+  /** The spec last imported and the board as an import sees it. */
+  specState: { spec: ImportedSpec | null; board: BoardForImport };
 }
 
 interface StepContent {
@@ -88,31 +93,53 @@ function stepContent(id: SetupStepId, props: SetupGuideProps): StepContent {
       };
     case "plan":
       return {
-        title: "Plan the work",
-        why: "Tasks are what agents claim. Their file areas are how overlapping work is spotted before it collides.",
+        title: "Bring in your spec",
+        why: "The board is built from the spec you're working to (a master prompt, PRD or roadmap), so nobody types tasks in by hand.",
         body: (
-          <div className="flex flex-col gap-3">
-            <p className="body m-0 text-muted">
-              Add tasks on the board, put each in a phase, and give it the file areas it touches{isRoblox ? " (Server, Client, Shared, UI or a Studio asset)" : ""}.
-            </p>
-            <Link href={`${basePath}/board`} className="orx-btn orx-btn--primary self-start">
-              Open the board
-            </Link>
+          <div className="flex flex-col gap-4">
+            <SpecImport
+              projectId={project.id}
+              slug={project.slug}
+              basePath={basePath}
+              repo={props.role === "owner" && project.repo_setup_at ? project.repo_full_name : null}
+              canImport={props.role !== "viewer"}
+              spec={props.specState.spec}
+              board={props.specState.board}
+            />
+            <div className="flex flex-col gap-2 border-t border-border pt-3">
+              <p className="caption m-0 text-muted">Then look over the phases and tasks. This step is done once you&rsquo;ve opened the board.</p>
+              <Link href={`${basePath}/board`} className="orx-btn orx-btn--primary self-start">
+                Open the board
+              </Link>
+            </div>
           </div>
         ),
       };
     case "team":
       return {
-        title: "Invite your team",
-        why: "Everyone on the project sees the same board, and their agents warn each other about overlaps.",
+        title: "See how to invite people",
+        why: "Working alone is fine. When someone joins, they see the same board and their agents warn yours about overlaps.",
         body: (
           <div className="flex flex-col gap-3">
             <p className="body m-0 text-muted">
-              Create an invite and send its message: it has the download link, a link that opens Orchestratr, and a code to paste under Join a project. Builders
-              claim tasks; viewers only watch. Each person who joins gets their own short setup guide.
+              An invite makes a message to send: the download link, a link that opens Orchestratr, and a code to paste under Join a project. Builders claim tasks;
+              viewers only watch. You don&rsquo;t have to invite anyone now: this step is done once you&rsquo;ve opened the invites.
             </p>
             <Link href={`${basePath}/settings#invites`} className="orx-btn orx-btn--primary self-start">
-              Create an invite
+              Open invites
+            </Link>
+          </div>
+        ),
+      };
+    case "board":
+      return {
+        title: "Look over the board",
+        why: "It's built from the project's spec: every phase, and every task with where it stands.",
+        body: (
+          <div className="flex flex-col gap-3">
+            <p className="body m-0 text-muted">See what&rsquo;s ready to pick up and what&rsquo;s already being worked on. This step is done once you&rsquo;ve opened it.</p>
+            <Link href={`${basePath}/board`} className="orx-btn orx-btn--primary self-start">
+              Open the board
             </Link>
           </div>
         ),
@@ -143,29 +170,42 @@ function stepContent(id: SetupStepId, props: SetupGuideProps): StepContent {
           <p className="body m-0 text-muted">The project owner hasn&rsquo;t connected a repository yet. This step opens up once they do.</p>
         ),
       };
-    case "first-task":
+    case "agents":
       return {
-        title: "Start the first task",
-        why: "A claim gives the task its own branch and tells everyone else which files it will touch.",
-        body: (
-          <ol className="setup-list">
-            <li>
-              <span>{props.orx.signedIn ? "Your coding agents on this computer are signed in." : "Sign in your coding agents on this computer. Your browser opens and comes straight back."}</span>
-              {props.orx.signedIn ? null : props.orx.canSignIn ? <OrxSignInButton /> : <Command value="orx login" />}
-            </li>
-            <li>
-              <span>
-                Open Claude Code or Codex in the project&rsquo;s folder and ask it for a task. It finds Orchestratr by itself (Claude Code asks once to allow it).
-              </span>
-              <code className="code setup-quote">Claim the next ready task with orchestratr and start on it.</code>
-            </li>
-            <li>
-              <span className="caption text-muted">When the work is done, the agent hands it to the merge queue, which merges it once checks pass.</span>
-            </li>
-          </ol>
-        ),
+        title: "Connect Claude Code",
+        why: "Optional. Once it's connected, telling Claude to check Orchestratr for tasks is enough: it picks one, claims it and works on its own branch.",
+        body: <AgentsStep {...props} />,
       };
   }
+}
+
+function AgentsStep({ project, orx }: SetupGuideProps) {
+  return (
+    <ol className="setup-list">
+      <li>
+        <span>{orx.signedIn ? "Claude Code and Codex on this computer are signed in as you." : "Sign in your coding agents on this computer. Your browser opens and comes straight back."}</span>
+        {orx.signedIn ? null : orx.canSignIn ? <OrxSignInButton /> : <Command value="orx login" />}
+      </li>
+      <li>
+        <span>
+          Open Claude Code in {project.name}&rsquo;s folder. The repository already has Orchestratr&rsquo;s settings (<code className="code">.mcp.json</code>), so Claude Code
+          asks once to use the <code className="code">orchestratr</code> server: allow it. If it doesn&rsquo;t ask, add the server yourself:
+        </span>
+        <Command value={CLAUDE_MCP_ADD} />
+      </li>
+      <li>
+        <span>Ask it for work. It reads the board, claims the best ready task, works on the task&rsquo;s own branch and hands it to the merge queue when it&rsquo;s done.</span>
+        <Command value={CLAIM_PROMPT} prose />
+      </li>
+      <li>
+        <span>It can also check the spec against the code and update the board to match:</span>
+        <Command value={COMPARE_PROMPT} prose />
+      </li>
+      <li>
+        <span className="caption text-muted">Codex works the same way: the repository has its settings too (.codex/config.toml).</span>
+      </li>
+    </ol>
+  );
 }
 
 const STATE_LABEL = { done: "Done", current: "Next", todo: "To do" } as const;
@@ -208,7 +248,7 @@ export function SetupGuide(props: SetupGuideProps) {
       {progress.complete ? (
         <section className="orx-card setup-done">
           <p className="body m-0">
-            Every step is done. The <Link href={props.basePath}>project home</Link> shows the work as it moves; this guide stays here for later.
+            The steps you need are done. The <Link href={props.basePath}>project home</Link> shows the work as it moves; this guide stays here for later.
           </p>
         </section>
       ) : null}
@@ -226,13 +266,13 @@ export function SetupGuide(props: SetupGuideProps) {
                     <span className="setup-step__why">{content.why}</span>
                   </span>
                   <span className={`orx-pill ${step.state === "done" ? "orx-pill--sync" : step.state === "current" ? "orx-pill--review" : "orx-pill--neutral"}`}>
-                    {STATE_LABEL[step.state]}
+                    {step.optional && step.state !== "done" ? "Optional" : STATE_LABEL[step.state]}
                   </span>
                 </summary>
                 <div className="setup-step__body">
                   {content.body}
                   {!step.detectable && step.state !== "done" ? (
-                    <p className="caption m-0 text-muted">Orchestratr can&apos;t see your computer, so this turns Done once you claim a task.</p>
+                    <p className="caption m-0 text-muted">Orchestratr can&apos;t see your computer, so this turns Done once you claim a task. Skip it if you already have the code.</p>
                   ) : null}
                 </div>
               </details>

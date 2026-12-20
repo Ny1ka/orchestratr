@@ -161,3 +161,10 @@ export interface PeopleActivity {
   agentHistory: { user_id: string; agent: ClaimRow["agent"] }[];
   recentEvents: EventRow[];
 }
+
+/** The spec last imported into a project's board. */
+export interface ImportedSpec {
+  source: "repo" | "upload" | "agent";
+  path: string | null;
+  imported_at: string;
+}
