@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { MEMBER_ROLE_LABELS } from "@orchestratr/core";
 import { AreaEditor } from "@/components/settings/AreaEditor";
-import { GitHubSection, parseLinkResult } from "@/components/settings/GitHubSection";
+import { GitHubSection } from "@/components/settings/GitHubSection";
+import { parseLinkResult } from "@/lib/github-link";
 import { PhaseEditor } from "@/components/settings/PhaseEditor";
 import { getInvites, getMyRole, getProjectSnapshot } from "@/lib/data";
 import { formatRelativeExpiry } from "@/lib/format";
-import { githubAppConfig } from "@/lib/github-app";
 import { revokeInvite } from "./actions";
 import { addArea, addAsset, deleteArea, updateArea } from "./area-actions";
 import { addPhase, deletePhase, reorderPhases, updatePhase } from "./phase-actions";
@@ -44,13 +44,7 @@ export default async function SettingsPage({
         <ProjectDetailsForm project={project} canEdit={isOwner} />
       </section>
 
-      <GitHubSection
-        project={project}
-        canEdit={isOwner}
-        configured={githubAppConfig() !== null}
-        installHref={`/github/install?project=${encodeURIComponent(project.slug)}`}
-        result={parseLinkResult(github)}
-      />
+      <GitHubSection project={project} canEdit={isOwner} result={parseLinkResult(github)} />
 
       <section className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="phases-heading">
         <div className="flex flex-col gap-1">
@@ -99,11 +93,11 @@ export default async function SettingsPage({
         <section id="invites" className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="invites-heading">
           <div className="flex flex-col gap-1">
             <h2 id="invites-heading" className="label m-0">
-              Invite links
+              Invites
             </h2>
-            <p className="caption m-0 text-muted">Anyone with a link can join with its role until it expires or runs out of uses.</p>
+            <p className="caption m-0 text-muted">Anyone with an invite can join with its role until it expires or runs out of uses.</p>
           </div>
-          <InviteForm projectId={project.id} slug={project.slug} />
+          <InviteForm projectId={project.id} slug={project.slug} projectName={project.name} />
           {invites.length > 0 ? (
             <ul className="orx-card m-0 list-none px-4 py-0">
               {invites.map((invite) => {

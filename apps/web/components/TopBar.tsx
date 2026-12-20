@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { BookOpen, ChevronDown, LogOut, Moon, Plus, Settings, Sun } from "lucide-react";
+import { BookOpen, ChevronDown, LogIn, LogOut, Moon, Plus, Settings, Sun } from "lucide-react";
 import { Avatar, AvatarStack, type AvatarPerson } from "@orchestratr/ui";
 import { toggleTheme } from "@/app/actions/theme";
 import { Logo } from "@/components/Logo";
@@ -99,6 +99,10 @@ export function TopBar({ user, project, projects, basePath, theme, people, count
             <Link href="/new" className="topbar-menu__item">
               <Plus size={16} strokeWidth={1.75} aria-hidden />
               New project
+            </Link>
+            <Link href="/join" className="topbar-menu__item">
+              <LogIn size={16} strokeWidth={1.75} aria-hidden />
+              Join a project
             </Link>
             <hr className="topbar-menu__rule" />
             <Link href={`${basePath}/setup`} className="topbar-menu__item" aria-current={segment === "setup" ? "page" : undefined}>

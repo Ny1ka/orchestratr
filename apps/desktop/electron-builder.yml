@@ -13,6 +13,13 @@ extraResources:
   - from: dist/app-config.json
     to: app-config.json
 asar: true
+# Copies build/dashboard (the dashboard the app runs on 127.0.0.1) into the app's resources. extraResources would
+# drop its node_modules folder, which electron-builder always filters out there.
+afterPack: ./after-pack.cjs
+# orchestratr:// links (invites, and coming back from linking GitHub) open the app.
+protocols:
+  - name: Orchestratr
+    schemes: [orchestratr]
 npmRebuild: false
 # Fixed file names, so the README's buttons can link to releases/latest/download/<name> and always get the newest
 # version. One universal Mac build runs on Apple silicon and Intel, so there is one Mac button.

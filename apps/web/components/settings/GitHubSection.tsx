@@ -1,16 +1,6 @@
-import type { GitHubLinkResult } from "@/lib/github-app";
 import type { ProjectRow } from "@/lib/types";
-
-const RESULT_TEXT: Record<GitHubLinkResult, { tone: "sync" | "conflict" | "neutral"; text: string }> = {
-  linked: { tone: "sync", text: "Connected. Branch protection is set up within a minute." },
-  requested: { tone: "neutral", text: "Install requested. An organization owner has to approve it on GitHub, then install again from here." },
-  "not-configured": { tone: "conflict", text: "This server has no GitHub App configured. See “GitHub App” in the README." },
-  expired: { tone: "conflict", text: "That install link expired or was started by someone else. Start again from here." },
-  "not-owner": { tone: "conflict", text: "Only project owners can connect GitHub." },
-  "no-repo": { tone: "conflict", text: "Set the repository above first." },
-  "no-access": { tone: "conflict", text: "The App installation can't reach this repository, or you can't. Give the App access to it on GitHub." },
-  failed: { tone: "conflict", text: "GitHub didn't confirm the install. Try again." },
-};
+import { type GitHubLinkResult, linkResultMessage } from "@/lib/github-link";
+import { InstallGitHubButton } from "./InstallGitHubButton";
 
 const PROTECTION_TEXT = {
   on: "Pushes to {branch} are refused; changes land through the merge queue.",
@@ -18,26 +8,18 @@ const PROTECTION_TEXT = {
   failed: "Setting up branch protection failed. The worker tries again every minute.",
 } as const;
 
-export function parseLinkResult(value: string | string[] | undefined): GitHubLinkResult | null {
-  return typeof value === "string" && value in RESULT_TEXT ? (value as GitHubLinkResult) : null;
-}
-
 export function GitHubSection({
   project,
   canEdit,
-  configured,
-  installHref,
   result,
 }: {
   project: ProjectRow;
   canEdit: boolean;
-  configured: boolean;
-  installHref: string;
   result: GitHubLinkResult | null;
 }) {
   const linked = project.github_installation_id !== null;
   const protection = project.github_protection;
-  const message = result ? RESULT_TEXT[result] : null;
+  const message = result ? linkResultMessage(result) : null;
   return (
     <section id="github" className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="github-heading">
       <div className="flex flex-col gap-1">
@@ -61,11 +43,7 @@ export function GitHubSection({
           <span className="title">{project.repo_full_name ?? "No repository set"}</span>
           <span className={linked ? "orx-pill orx-pill--sync" : "orx-pill orx-pill--neutral"}>{linked ? "App installed" : "Not connected"}</span>
           <span className="flex-1" />
-          {canEdit && configured && project.repo_full_name ? (
-            <a href={installHref} className={linked ? "orx-btn orx-btn--ghost" : "orx-btn orx-btn--primary"}>
-              {linked ? "Change access" : "Install the GitHub App"}
-            </a>
-          ) : null}
+          {canEdit && project.repo_full_name ? <InstallGitHubButton projectId={project.id} linked={linked} /> : null}
         </div>
         {linked ? (
           <p className="caption m-0 text-muted">
@@ -77,11 +55,11 @@ export function GitHubSection({
           </p>
         ) : (
           <p className="caption m-0 text-muted">
-            {!configured
-              ? "This server has no GitHub App configured yet, so merging and releases are off."
-              : canEdit
-                ? "Install the App on the repository's account and give it access to this repository."
-                : "A project owner can connect GitHub."}
+            {canEdit
+              ? project.repo_full_name
+                ? "Install the App on the repository's account and give it access to this repository. GitHub opens in your browser, then sends you back here."
+                : "Set the repository above first."
+              : "A project owner can connect GitHub."}
           </p>
         )}
       </div>

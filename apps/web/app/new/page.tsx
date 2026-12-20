@@ -22,9 +22,16 @@ export default async function NewProjectPage() {
       </div>
       <div className="flex flex-col gap-2">
         <h1 className="heading m-0">New project</h1>
-        <p className="body m-0 text-muted">Link a repo, pick a template, then invite people with a link.</p>
+        <p className="body m-0 text-muted">Link a repo, pick a template, then invite people.</p>
       </div>
       <CreateProjectForm />
+      <p className="caption m-0 text-muted">
+        Were you invited to someone else&rsquo;s project?{" "}
+        <Link href="/join" className="text-text underline">
+          Join it with your invite code
+        </Link>
+        .
+      </p>
     </main>
   );
 }

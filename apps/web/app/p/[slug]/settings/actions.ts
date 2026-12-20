@@ -5,33 +5,43 @@ import {
   generateInviteToken,
   hashInviteToken,
   INVITE_EXPIRY_CHOICES_DAYS,
+  inviteAppLink,
   inviteExpiryDate,
-  invitePath,
+  inviteMessage,
   isValidRepoFullName,
 } from "@orchestratr/core";
 import { getCurrentUser } from "@/lib/data";
-import { siteOrigin } from "@/lib/origin";
+import { desktopDownloadUrl } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
+export interface CreatedInvite {
+  /** orchestratr://join/<token>: opens the desktop app on the join screen. */
+  link: string;
+  /** The token itself, to paste under Join a project. */
+  code: string;
+  /** Ready to send: where to download the app, the link, and the code. */
+  message: string;
+}
+
 export interface CreateInviteState {
-  link: string | null;
+  invite: CreatedInvite | null;
   error: string | null;
 }
 
 const MAX_USES_LIMIT = 100;
 
-export async function createInvite(projectId: string, slug: string, _previous: CreateInviteState, formData: FormData): Promise<CreateInviteState> {
+export async function createInvite(projectId: string, slug: string, projectName: string, _previous: CreateInviteState, formData: FormData): Promise<CreateInviteState> {
   const user = await getCurrentUser();
-  if (!user) return { link: null, error: "Sign in again to create invites." };
+  if (!user) return { invite: null, error: "Sign in again to create invites." };
 
   const role = formData.get("role") === "viewer" ? "viewer" : "builder";
   const expiresInDays = Number(formData.get("expires"));
   const maxUsesRaw = String(formData.get("max_uses") ?? "").trim();
   const maxUses = maxUsesRaw === "" ? null : Number(maxUsesRaw);
 
-  if (!(INVITE_EXPIRY_CHOICES_DAYS as readonly number[]).includes(expiresInDays)) return { link: null, error: "Pick an expiry." };
+  if (!(INVITE_EXPIRY_CHOICES_DAYS as readonly number[]).includes(expiresInDays)) return { invite: null, error: "Pick an expiry." };
   if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > MAX_USES_LIMIT)) {
-    return { link: null, error: `Max uses must be between 1 and ${MAX_USES_LIMIT}, or blank for no limit.` };
+    return { invite: null, error: `Max uses must be between 1 and ${MAX_USES_LIMIT}, or blank for no limit.` };
   }
 
   const token = generateInviteToken();
@@ -44,10 +54,13 @@ export async function createInvite(projectId: string, slug: string, _previous: C
     max_uses: maxUses,
     created_by: user.id,
   });
-  if (error) return { link: null, error: "Only owners can create invite links." };
+  if (error) return { invite: null, error: "Only owners can create invites." };
 
   revalidatePath(`/p/${slug}/settings`);
-  return { link: `${await siteOrigin()}${invitePath(token)}`, error: null };
+  return {
+    invite: { link: inviteAppLink(token), code: token, message: inviteMessage({ projectName, token, downloadUrl: desktopDownloadUrl() }) },
+    error: null,
+  };
 }
 
 export async function revokeInvite(inviteId: string, slug: string): Promise<void> {

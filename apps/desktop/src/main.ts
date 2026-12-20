@@ -3,7 +3,8 @@ import { execFile } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isExternalSafe, isInAppUrl, parseAppConfig, type AppConfig } from "./app-config";
+import { APP_SCHEME, type AppConfig, DASHBOARD_ORIGIN, deepLinkFromArgs, deepLinkPath, isExternalSafe, isInAppUrl, parseAppConfig } from "./app-config";
+import { startDashboard } from "./dashboard-server";
 import { isOwnShim, planOrxInstall, PROFILE_LINE, profileFile } from "./orx-install";
 
 const DARK_BACKGROUND = "#0b0b0d";
@@ -11,6 +12,10 @@ const DARK_BACKGROUND = "#0b0b0d";
 function loadConfig(): AppConfig {
   const path = app.isPackaged ? join(process.resourcesPath, "app-config.json") : join(__dirname, "app-config.json");
   return parseAppConfig(JSON.parse(readFileSync(path, "utf8")));
+}
+
+function dashboardRoot(): string {
+  return app.isPackaged ? join(process.resourcesPath, "dashboard") : join(__dirname, "..", "build", "dashboard");
 }
 
 function orxScriptPath(): string {
@@ -21,7 +26,7 @@ function openExternal(url: string): void {
   if (isExternalSafe(url)) void shell.openExternal(url);
 }
 
-function createWindow(config: AppConfig): BrowserWindow {
+function createWindow(config: AppConfig, path: string): BrowserWindow {
   const window = new BrowserWindow({
     width: 1360,
     height: 880,
@@ -56,9 +61,9 @@ function createWindow(config: AppConfig): BrowserWindow {
       message: "Orchestratr can't reach the dashboard",
       detail: `${description} (${url}). Check your connection; the app retries when you press Retry.`,
       buttons: ["Retry", "Close"],
-    }).then(({ response }) => (response === 0 ? window.loadURL(config.dashboardUrl) : undefined));
+    }).then(({ response }) => (response === 0 ? window.loadURL(DASHBOARD_ORIGIN) : undefined));
   });
-  void window.loadURL(config.dashboardUrl);
+  void window.loadURL(`${DASHBOARD_ORIGIN}${path}`);
   return window;
 }
 
@@ -134,7 +139,6 @@ function buildMenu(config: AppConfig, getWindow: () => BrowserWindow | null): vo
       label: "File",
       submenu: [
         { label: "Install the orx command…", click: () => void installOrxCommand(config, getWindow(), { quietIfCurrent: false }) },
-        { label: "Open in browser", click: () => openExternal(getWindow()?.webContents.getURL() || config.dashboardUrl) },
         { type: "separator" },
         process.platform === "darwin" ? { role: "close" } : { role: "quit" },
       ],
@@ -151,28 +155,72 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let mainWindow: BrowserWindow | null = null;
-  app.on("second-instance", () => {
-    if (!mainWindow) return;
+  let appConfig: AppConfig | null = null;
+  let dashboardReady = false;
+  // An orchestratr:// link that arrived before the window was ready (macOS sends it before or during launch).
+  let pendingPath = deepLinkPath(deepLinkFromArgs(process.argv) ?? "") ?? "/";
+
+  const openLink = (link: string | null) => {
+    const path = link ? deepLinkPath(link) : null;
+    if (!path) return;
+    if (!dashboardReady || !appConfig) {
+      pendingPath = path;
+      return;
+    }
+    if (!mainWindow) {
+      openWindow(appConfig, path);
+      return;
+    }
+    void mainWindow.loadURL(`${DASHBOARD_ORIGIN}${path}`);
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
+  };
+
+  // Windows and Linux start a second copy with the link as an argument; macOS sends open-url to this one.
+  app.on("second-instance", (_event, argv) => {
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+    mainWindow?.focus();
+    openLink(deepLinkFromArgs(argv));
   });
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    openLink(url);
+  });
+  if (app.isPackaged) app.setAsDefaultProtocolClient(APP_SCHEME);
+
+  const openWindow = (config: AppConfig, path: string) => {
+    mainWindow = createWindow(config, path);
+    mainWindow.on("closed", () => {
+      mainWindow = null;
+    });
+  };
+
+  let stopDashboard: () => void = () => undefined;
+  app.on("will-quit", () => stopDashboard());
 
   app.whenReady().then(async () => {
     let config: AppConfig;
     try {
       config = loadConfig();
     } catch (error) {
-      dialog.showErrorBox("Orchestratr isn't configured", `${(error as Error).message} Whoever built this app needs to set the dashboard and Supabase URLs.`);
+      dialog.showErrorBox("Orchestratr isn't configured", `${(error as Error).message} Whoever built this app needs to set the Supabase URL and publishable key.`);
       app.quit();
       return;
     }
+    try {
+      stopDashboard = await startDashboard(config, { root: dashboardRoot(), logFile: join(app.getPath("userData"), "dashboard.log") });
+    } catch (error) {
+      dialog.showErrorBox("Orchestratr couldn't start", (error as Error).message);
+      app.quit();
+      return;
+    }
+    appConfig = config;
+    dashboardReady = true;
     buildMenu(config, () => mainWindow);
-    mainWindow = createWindow(config);
-    mainWindow.on("closed", () => {
-      mainWindow = null;
-    });
+    openWindow(config, pendingPath);
+    pendingPath = "/";
     app.on("activate", () => {
-      if (!mainWindow) mainWindow = createWindow(config);
+      if (!mainWindow) openWindow(config, "/");
     });
     await installOrxCommand(config, mainWindow, { quietIfCurrent: true }).catch((error: unknown) =>
       dialog.showErrorBox("Couldn't install the orx command", (error as Error).message),

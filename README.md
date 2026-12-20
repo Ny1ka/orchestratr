@@ -27,19 +27,21 @@ Orchestratr is a coordination layer for software projects where several people b
 
 ## Getting your team on it
 
-People download one app. A setup guide in the dashboard then walks each person through the rest and ticks steps off as it sees them happen.
+Orchestratr is one desktop app. There is no website: the app carries the whole dashboard, and everyone's copy talks to the same Supabase backend. A setup guide inside the app walks each person through the rest and ticks steps off as it sees them happen.
 
 | Who | Steps |
 | --- | --- |
-| **The project owner** | Create the project (pick the Roblox or Blank template) → install the desktop app and `orx login` → `orx init <project>` in the repository and push the setup commit → connect GitHub → add tasks → invite the team → claim the first task |
-| **A teammate** | Open the invite link → install the desktop app and `orx login` → clone the repository and `orx init` → claim a task |
-| **A viewer** | Nothing: they follow along on the dashboard |
+| **The project owner** | Install the app and sign in with GitHub → create the project (pick the Roblox or Blank template) → `orx login` → `orx init <project>` in the repository and push the setup commit → connect GitHub → add tasks → invite the team → claim the first task |
+| **A teammate** | Install the app → open the invite link, or paste the invite code under **Join a project** → `orx login` → clone the repository and `orx init` → claim a task |
+| **A viewer** | Install the app and join: they follow along in it |
+
+An invite is a message to send however you like. It has the download link, an `orchestratr://join/…` link that opens the app on the join screen, and a code to paste in the app instead.
 
 The guide opens by itself after you create a project or accept an invite. The home page shows a **Finish setting up** card until it's done, and the guide stays in the project menu after that. Steps Orchestratr can check itself (GitHub connected, tasks added, team invited, first claim) turn green on their own. Steps on your own computer turn green with your first claim.
 
 | Owner's guide | A teammate's guide (light theme) |
 | --- | --- |
-| ![Setup guide for the owner: seven steps, the current one open with the download button and orx login](docs/screenshots/setup.png) | ![Setup guide for a teammate: set up your computer, get the repository, start the first task](docs/screenshots/setup-teammate.png) |
+| ![Setup guide for the owner: seven steps, the current one open with orx login](docs/screenshots/setup.png) | ![Setup guide for a teammate: set up your computer, get the repository, start the first task](docs/screenshots/setup-teammate.png) |
 
 ## How it works
 
@@ -49,8 +51,11 @@ flowchart LR
     Agent["Claude Code / Codex / Cursor"] -->|MCP| ORX["orx<br/>claims, leases, sync, hooks"]
     ORX -->|git| WT["one worktree + branch per task"]
   end
-  ORX <-->|HTTPS + realtime| Server["Orchestratr server<br/>Supabase: tasks, claims, leases, events"]
-  Server --> Dash["Dashboard<br/>home, board, timeline, versions, people"]
+  subgraph App["Each person's desktop app"]
+    Dash["Dashboard<br/>home, board, timeline, versions, people"]
+  end
+  ORX <-->|HTTPS + realtime| Server["Supabase<br/>tasks, claims, leases, events,<br/>GitHub functions"]
+  Dash <-->|HTTPS + realtime| Server
   Server <--> Queue["Merge queue worker"] <--> GH["GitHub App<br/>PRs, checks, tags"]
   GH -->|webhooks| Server
 ```
@@ -136,7 +141,7 @@ GitHub only. Invite links open a join page that shows the project and role befor
 ## Features
 
 **Dashboard**
-- Home, board, timeline, versions, people, settings and a setup guide, live over Supabase Realtime. Installable as a PWA, or used through the desktop app.
+- Home, board, timeline, versions, people, settings and a setup guide, live over Supabase Realtime, all inside the desktop app.
 - Roles: owners shape the project, builders work on tasks, viewers can only look. Row-level security enforces this in the database, not just in the UI.
 - Invite by link (`/join/<token>`). Tokens are stored only as hashes and can expire, run out of uses or be revoked.
 
@@ -174,15 +179,15 @@ Studio work that can't merge as text goes in exclusive asset areas. Add `Assets/
 
 ## The desktop app
 
-`apps/desktop` is an Electron app that opens the dashboard in its own window and installs the `orx` command. It bundles its own Node, so friends install nothing else: on first launch it writes an `orx` launcher to `~/.local/bin` (macOS, Linux) or `%LOCALAPPDATA%\Orchestratr\bin` (Windows), pointed at your Supabase project, and asks before adding that folder to the PATH. **File > Install the orx command…** does it again. The window shows only the dashboard and the GitHub sign-in; every other link opens in the browser.
+`apps/desktop` is an Electron app. It carries the dashboard (`apps/web`, built as a self-contained Next.js server) and runs it on `127.0.0.1:47616`, reachable only from the same computer, in its own window. It bundles its own Node, so friends install nothing else. On first launch it writes an `orx` launcher to `~/.local/bin` (macOS, Linux) or `%LOCALAPPDATA%\Orchestratr\bin` (Windows), pointed at your Supabase project, and asks before adding that folder to the PATH. **File > Install the orx command…** does it again. The window shows only the dashboard and the GitHub sign-in; every other link opens in the browser. `orchestratr://` links (invites, and coming back from connecting GitHub) open the app.
 
 To publish it for your friends:
 
-1. In the GitHub repository's Settings > Secrets and variables > Actions > Variables, set `ORX_DASHBOARD_URL` (your deployed dashboard), `ORX_SUPABASE_URL` and `ORX_SUPABASE_PUBLISHABLE_KEY`. These are public values.
-2. Push a tag such as `desktop-v0.1.0`. The **Desktop app** workflow builds the downloads and publishes them as a GitHub release: `Orchestratr-mac.dmg` (one universal build for Apple silicon and Intel), `Orchestratr-mac.zip`, `Orchestratr-windows-setup.exe` and `Orchestratr-linux.AppImage`. The names never change, so the buttons at the top of this README always fetch the newest release.
-3. Set `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` on the dashboard to `https://github.com/<owner>/<repo>/releases/latest`, so the setup guide links to it.
+1. Set up the backend once (next section).
+2. In the GitHub repository's Settings > Secrets and variables > Actions > Variables, set `ORX_SUPABASE_URL` and `ORX_SUPABASE_PUBLISHABLE_KEY`. These are public values.
+3. Push a tag such as `desktop-v0.1.0`. The **Desktop app** workflow builds the downloads and publishes them as a GitHub release: `Orchestratr-mac.dmg` (one universal build for Apple silicon and Intel), `Orchestratr-mac.zip`, `Orchestratr-windows-setup.exe` and `Orchestratr-linux.AppImage`. The names never change, so the buttons at the top of this README, and the link in every invite, always fetch the newest release.
 
-The builds aren't code-signed yet, so macOS asks people to right-click > Open the first time, and Windows SmartScreen asks them to choose "Run anyway". To build locally: `pnpm --filter orchestratr build`, then `pnpm --filter @orchestratr/desktop dist:mac` (or `dist:win`, `dist:linux`), with the three `ORX_*` values in the environment.
+The builds aren't code-signed yet, so macOS asks people to right-click > Open the first time, and Windows SmartScreen asks them to choose "Run anyway". To build locally: `pnpm --filter orchestratr build`, then `pnpm --filter @orchestratr/desktop dist:mac` (or `dist:win`, `dist:linux`), with `ORX_SUPABASE_URL` and `ORX_SUPABASE_PUBLISHABLE_KEY` in the environment.
 
 ## Status
 
@@ -198,42 +203,43 @@ The builds aren't code-signed yet, so macOS asks people to right-click > Open th
 
 | Path | What it is |
 | --- | --- |
-| `apps/web` | Next.js dashboard (installable PWA) |
+| `apps/web` | The dashboard (Next.js), shipped inside the desktop app |
 | `apps/worker` | Merge queue worker: GitHub PRs, checks, merges, branch protection, webhooks, releases |
-| `apps/desktop` | Electron desktop app: the dashboard in a window, and the `orx` command |
+| `apps/desktop` | Electron desktop app: runs the dashboard in its own window, and installs the `orx` command |
 | `packages/cli` | `orx` CLI and MCP server |
 | `packages/core` | Domain logic shared by every app: types, progress math, globs, sync classification, templates, contracts, setup steps |
 | `packages/ui` | Design-system tokens, component CSS and React primitives. The only source of visual values |
-| `supabase` | Migrations, seed data, local config and database tests |
+| `supabase` | The backend: migrations, the `github-link` and `github-webhook` Edge Functions, seed data, config and tests |
 | `docs` | Decisions, the design-system reference and screenshots |
 
-## Run it (no Docker)
+## Set up the backend (no Docker)
 
-Orchestratr runs against a hosted Supabase project, so nobody needs Docker. Only the person hosting a deployment does this setup, once. Everyone else downloads the desktop app and follows the setup guide.
+The backend is one hosted Supabase project, so nobody needs Docker or a web host. Only the person publishing the app does this, once. Everyone else just downloads the app.
 
 1. `pnpm install`
-2. Create a free project at supabase.com. Under Authentication > Providers, enable GitHub using a GitHub OAuth app whose callback URL is `https://<project-ref>.supabase.co/auth/v1/callback`. Under Authentication > URL Configuration, add `http://localhost:3000/**` and `http://127.0.0.1:47615/callback` (for `orx login`) to the redirect URLs.
-3. Apply the schema: `npx supabase link --project-ref <project-ref>`, then `npx supabase db push`. Add `--include-seed` to also load the demo project.
-4. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill in the project URL and publishable key (Settings > API). Set `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` once the desktop app is published (below), so the setup guide's Download button appears.
-5. `pnpm dev`, then open http://localhost:3000.
+2. Create a free project at supabase.com. Create a GitHub OAuth app (GitHub Settings > Developer settings > OAuth Apps) whose callback URL is `https://<project-ref>.supabase.co/auth/v1/callback`, and enable GitHub under Authentication > Sign In / Providers with its client ID and secret.
+3. `npx supabase login`, then `npx supabase link --project-ref <project-ref>`.
+4. Create the tables: `npx supabase db push --remote`.
+5. Point sign-in at the app: set Authentication > URL Configuration > Site URL to `http://127.0.0.1:47616`, and add `http://127.0.0.1:47616/**` (the app) and `http://127.0.0.1:47615/callback` (`orx login`) to the redirect URLs.
+6. Deploy the GitHub functions: `npx supabase functions deploy github-link github-webhook --use-api --no-verify-jwt`. Until a GitHub App is set up (below), Settings says merging is off.
 
-With the seed loaded, sign in and open `/join/demo-invite-token-for-local-dev-only-000000` to join the demo project. Don't seed a production project.
+To work on the dashboard itself, copy `apps/web/.env.example` to `apps/web/.env.local`, fill in the project URL and publishable key, add `http://localhost:3000/**` to the redirect URLs, and run `pnpm dev`. `pnpm --filter @orchestratr/desktop dev` runs the whole app from source. Loading the seed (`npx supabase db push --remote --include-seed`) adds a demo project you can join at `/join/demo-invite-token-for-local-dev-only-000000`; don't seed a project friends use.
 
 ### GitHub App and the merge worker
 
-Merging, branch protection and releases need a GitHub App and the worker. Without them everything else works, and Settings says GitHub isn't configured.
+Merging, branch protection and releases need a GitHub App and the worker. Without them everything else works, and Settings says GitHub isn't set up.
 
 1. Create a GitHub App (Settings > Developer settings > GitHub Apps > New):
-   - **Callback URL**: `https://<your-site>/github/callback`. **Setup URL**: `https://<your-site>/github/setup`, with **Redirect on update** ticked. Leave "Request user authorization (OAuth) during installation" off; the site runs that step itself.
-   - **Webhook URL**: `https://<your-site>/api/github/webhook`, with a random secret.
+   - **Callback URL**: `https://<project-ref>.supabase.co/functions/v1/github-link/callback`. **Setup URL**: `https://<project-ref>.supabase.co/functions/v1/github-link/setup`, with **Redirect on update** ticked. Leave "Request user authorization (OAuth) during installation" off; the function runs that step itself.
+   - **Webhook URL**: `https://<project-ref>.supabase.co/functions/v1/github-webhook`, with a random secret.
    - **Repository permissions**: Administration (read and write, for branch protection), Contents (read and write), Pull requests (read and write), Checks (read), Commit statuses (read), Metadata (read).
    - **Events**: Push, Pull request. (Installation events are always sent.)
 2. Generate a client secret and a private key.
-3. In `apps/web/.env.local` set `SUPABASE_SECRET_KEY` (Supabase Settings > API), `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` and `GITHUB_WEBHOOK_SECRET`.
-4. Copy `apps/worker/.env.example` to `apps/worker/.env`, fill in `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`, then `pnpm --filter @orchestratr/worker build && pnpm --filter @orchestratr/worker start`. It needs Node 22+ and git 2.38+, and keeps one bare mirror per project in `WORKER_DATA_DIR`.
-5. In the project's Settings, click **Install the GitHub App** and give it access to the repo. Branch protection is switched on within a minute.
+3. Give the functions the App's details (they stay on Supabase, never in the app): `npx supabase secrets set GITHUB_APP_SLUG=… GITHUB_APP_CLIENT_ID=… GITHUB_APP_CLIENT_SECRET=… GITHUB_WEBHOOK_SECRET=…`.
+4. Copy `apps/worker/.env.example` to `apps/worker/.env`, fill in `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`, then `pnpm --filter @orchestratr/worker build && pnpm --filter @orchestratr/worker start` on a computer that stays on. It needs Node 22+ and git 2.38+, and keeps one bare mirror per project in `WORKER_DATA_DIR`.
+5. In the project's Settings, click **Install the GitHub App**. GitHub opens in your browser; give the App access to the repo, approve, and GitHub sends you back to the app. You have to approve with the same GitHub account you sign in to Orchestratr with. Branch protection is switched on within a minute.
 
-`supabase/config.jsonc` is only for people who choose to run the optional local Docker stack (`npx supabase start`).
+`supabase/config.jsonc` mirrors these settings for people who run the optional local Docker stack (`npx supabase start`).
 
 ## The `orx` CLI and MCP server
 
@@ -253,12 +259,12 @@ Other commands: `orx status`, `orx tasks`, `orx declare <glob>`, `orx progress <
 
 ## Preview the UI without a backend
 
-`pnpm dev`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions`, `/people`, `/settings` and `/setup`; `/setup?role=builder` shows a teammate's guide and `?step=1` to `7` shows an owner part way through). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
+`pnpm dev` in `apps/web`, then open http://localhost:3000/dev/p/blockstrike (also `/board`, `/timeline`, `/versions`, `/people`, `/settings` and `/setup`; `/setup?role=builder` shows a teammate's guide and `?step=1` to `7` shows an owner part way through). These routes render the demo project from fixtures and exist only in development. The screenshots above come from them.
 
 ## Checks
 
 ```sh
-pnpm test        # core, database (PGlite), CLI, worker and desktop tests, including the two-person acceptance run
+pnpm test        # core, database (PGlite), Edge Function, CLI, worker and desktop tests, including the two-person acceptance run
 pnpm typecheck
 pnpm build
 ```

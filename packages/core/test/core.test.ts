@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   generateInviteToken,
   hashInviteToken,
+  inviteAppLink,
+  inviteMessage,
   isPlausibleInviteToken,
+  parseInviteInput,
   isValidRepoFullName,
   isValidSlug,
   overallProgress,
@@ -76,5 +79,32 @@ describe("slugs and names", () => {
   it("builds task branch names", () => {
     expect(taskBranchName(42, "Bomb plant and defuse timer")).toBe("orx/42-bomb-plant-and-defuse-timer");
     expect(taskBranchName(7, "!!!")).toBe("orx/7");
+  });
+});
+
+describe("invites in the desktop app", () => {
+  const token = "a".repeat(20) + "B_-9".repeat(5) + "xyz";
+
+  it("links straight into the app", () => {
+    expect(token).toHaveLength(43);
+    expect(inviteAppLink(token)).toBe(`orchestratr://join/${token}`);
+  });
+
+  it("reads the token from a code, an app link or an old web link", () => {
+    expect(parseInviteInput(`  ${token}\n`)).toBe(token);
+    expect(parseInviteInput(`orchestratr://join/${token}`)).toBe(token);
+    expect(parseInviteInput(`https://orx.example.com/join/${token}?x=1`)).toBe(token);
+    expect(parseInviteInput(`orchestratr://join/${token}extra`)).toBeNull();
+    expect(parseInviteInput("orchestratr://join/short")).toBeNull();
+    expect(parseInviteInput("")).toBeNull();
+  });
+
+  it("writes a message with the download, the link and the code", () => {
+    const message = inviteMessage({ projectName: "Blockstrike", token, downloadUrl: "https://github.com/o/r/releases/latest" });
+    expect(message).toContain("You're invited to Blockstrike on Orchestratr.");
+    expect(message).toContain("1. Install Orchestratr: https://github.com/o/r/releases/latest");
+    expect(message).toContain(`2. Open this link to join: orchestratr://join/${token}`);
+    expect(message).toContain(`3. Or, in the app, choose Join a project and paste this code: ${token}`);
+    expect(inviteMessage({ projectName: "B", token, downloadUrl: null })).toContain("1. Open this link");
   });
 });

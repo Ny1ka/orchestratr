@@ -1,31 +1,67 @@
 import { describe, expect, it } from "vitest";
-import { isExternalSafe, isInAppUrl, parseAppConfig } from "../src/app-config";
+import { DASHBOARD_ORIGIN, deepLinkFromArgs, deepLinkPath, isExternalSafe, isInAppUrl, parseAppConfig } from "../src/app-config";
 import { isOwnShim, planOrxInstall } from "../src/orx-install";
 
 const config = parseAppConfig({
-  dashboardUrl: "https://orx.example.com/",
-  supabaseUrl: "https://abc.supabase.co",
+  supabaseUrl: "https://abc.supabase.co/",
   supabasePublishableKey: "sb_publishable_x",
+  downloadUrl: "https://github.com/o/r/releases/latest",
 });
 
 describe("app config", () => {
-  it("normalizes and refuses plain http off localhost", () => {
-    expect(config.dashboardUrl).toBe("https://orx.example.com");
-    expect(() => parseAppConfig({ ...config, dashboardUrl: "http://orx.example.com" })).toThrow(/https/);
-    expect(parseAppConfig({ ...config, dashboardUrl: "http://localhost:3000" }).dashboardUrl).toBe("http://localhost:3000");
-    expect(() => parseAppConfig({ dashboardUrl: "https://x.dev" })).toThrow(/supabasePublishableKey/);
+  it("normalizes, and refuses plain http off localhost", () => {
+    expect(config.supabaseUrl).toBe("https://abc.supabase.co");
+    expect(config.downloadUrl).toBe("https://github.com/o/r/releases/latest");
+    expect(() => parseAppConfig({ ...config, supabaseUrl: "http://abc.supabase.co" })).toThrow(/https/);
+    expect(parseAppConfig({ ...config, supabaseUrl: "http://127.0.0.1:54321" }).supabaseUrl).toBe("http://127.0.0.1:54321");
+    expect(() => parseAppConfig({ ...config, downloadUrl: "http://localhost/x" })).toThrow(/downloadUrl/);
+    expect(parseAppConfig({ ...config, downloadUrl: "" }).downloadUrl).toBeNull();
+    expect(() => parseAppConfig({ supabaseUrl: "https://x.dev" })).toThrow(/supabasePublishableKey/);
   });
 
-  it("keeps the dashboard and sign-in hops in the window, everything else outside", () => {
-    expect(isInAppUrl("https://orx.example.com/p/blockstrike", config)).toBe(true);
+  it("keeps the built-in dashboard and sign-in hops in the window, everything else outside", () => {
+    expect(DASHBOARD_ORIGIN).toBe("http://127.0.0.1:47616");
+    expect(isInAppUrl("http://127.0.0.1:47616/p/blockstrike", config)).toBe(true);
+    expect(isInAppUrl("http://127.0.0.1:3000/", config)).toBe(false);
+    expect(isInAppUrl("http://localhost:47616/", config)).toBe(false);
     expect(isInAppUrl("https://abc.supabase.co/auth/v1/authorize?provider=github", config)).toBe(true);
     expect(isInAppUrl("https://github.com/login/oauth/authorize", config)).toBe(true);
     expect(isInAppUrl("https://evil.example/phish", config)).toBe(false);
-    expect(isInAppUrl("https://orx.example.com.evil.example/", config)).toBe(false);
+    expect(isInAppUrl("https://abc.supabase.co.evil.example/", config)).toBe(false);
     expect(isInAppUrl("file:///etc/passwd", config)).toBe(false);
     expect(isExternalSafe("https://docs.github.com")).toBe(true);
     expect(isExternalSafe("javascript:alert(1)")).toBe(false);
     expect(isExternalSafe("file:///Applications")).toBe(false);
+  });
+});
+
+describe("orchestratr:// links", () => {
+  const token = "Ab3_-".repeat(8) + "xyz";
+
+  it("opens the join page for an invite", () => {
+    expect(deepLinkPath(`orchestratr://join/${token}`)).toBe(`/join/${token}`);
+    expect(deepLinkPath(`orchestratr:///join/${token}`)).toBe(`/join/${token}`);
+    expect(deepLinkPath(`orchestratr://join/${token}/`)).toBe(`/join/${token}`);
+  });
+
+  it("returns to Settings after linking GitHub, passing only known results", () => {
+    expect(deepLinkPath("orchestratr://p/blockstrike/settings?github=linked")).toBe("/p/blockstrike/settings?github=linked");
+    expect(deepLinkPath("orchestratr://p/blockstrike/settings?github=<script>")).toBe("/p/blockstrike/settings");
+  });
+
+  it("ignores everything else", () => {
+    expect(deepLinkPath("orchestratr://join/short")).toBeNull();
+    expect(deepLinkPath(`orchestratr://join/${token}/extra`)).toBeNull();
+    expect(deepLinkPath("orchestratr://p/Blockstrike/settings")).toBeNull();
+    expect(deepLinkPath("orchestratr://p/blockstrike/board")).toBeNull();
+    expect(deepLinkPath("orchestratr://evil.example/join")).toBeNull();
+    expect(deepLinkPath(`https://example.com/join/${token}`)).toBeNull();
+    expect(deepLinkPath("not a url")).toBeNull();
+  });
+
+  it("finds the link Windows and Linux pass as an argument", () => {
+    expect(deepLinkFromArgs(["/Applications/Orchestratr", "--flag", `orchestratr://join/${token}`])).toBe(`orchestratr://join/${token}`);
+    expect(deepLinkFromArgs(["Orchestratr.exe"])).toBeNull();
   });
 });
 

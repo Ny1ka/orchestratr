@@ -24,7 +24,6 @@ export default async function DevSetupPage({ searchParams }: { searchParams: Pro
       role={role}
       progress={setupProgress(role, facts)}
       basePath={`/dev/p/${snapshot.project.slug}`}
-      downloadUrl="https://github.com/example/orchestratr/releases/latest"
     />
   );
 }

@@ -10,7 +10,6 @@ export interface SetupGuideProps {
   role: SetupRole;
   progress: SetupProgress;
   basePath: string;
-  downloadUrl: string | null;
 }
 
 interface StepContent {
@@ -24,7 +23,7 @@ function repoFolder(project: ProjectRow): string {
   return project.repo_full_name?.split("/")[1] ?? project.slug;
 }
 
-function stepContent(id: SetupStepId, { project, role, basePath, downloadUrl }: SetupGuideProps): StepContent {
+function stepContent(id: SetupStepId, { project, role, basePath }: SetupGuideProps): StepContent {
   const isRoblox = project.template === "roblox";
   switch (id) {
     case "create":
@@ -41,18 +40,14 @@ function stepContent(id: SetupStepId, { project, role, basePath, downloadUrl }: 
     case "computer":
       return {
         title: "Set up your computer",
-        why: "The desktop app adds the orx command, which your coding agents use to claim tasks and stay in sync.",
+        why: "The orx command is how your coding agents claim tasks and stay in sync. This app installed it when you first opened it.",
         body: (
           <ol className="setup-list">
             <li>
-              <span>Download Orchestratr for macOS, Windows or Linux and open it once. It installs the orx command and asks before adding it to your PATH.</span>
-              {downloadUrl ? (
-                <a href={downloadUrl} className="orx-btn orx-btn--primary self-start" target="_blank" rel="noreferrer">
-                  Download Orchestratr
-                </a>
-              ) : (
-                <span className="caption text-muted">Ask whoever runs this dashboard for the download link.</span>
-              )}
+              <span>
+                Check that the orx command is installed: <span className="text-text">File &gt; Install the orx command…</span> in this app&rsquo;s menu installs it
+                again and asks before adding it to your PATH.
+              </span>
             </li>
             <li>
               <span>Open a new terminal and sign in. Your browser opens to confirm.</span>
@@ -131,10 +126,11 @@ function stepContent(id: SetupStepId, { project, role, basePath, downloadUrl }: 
         body: (
           <div className="flex flex-col gap-3">
             <p className="body m-0 text-muted">
-              Create an invite link and send it. Builders claim tasks; viewers only watch. Each person who joins gets their own short setup guide.
+              Create an invite and send its message: it has the download link, a link that opens Orchestratr, and a code to paste under Join a project. Builders
+              claim tasks; viewers only watch. Each person who joins gets their own short setup guide.
             </p>
             <Link href={`${basePath}/settings#invites`} className="orx-btn orx-btn--primary self-start">
-              Create an invite link
+              Create an invite
             </Link>
           </div>
         ),
@@ -202,7 +198,7 @@ export function SetupGuide(props: SetupGuideProps) {
       <section className="orx-card setup-done">
         <h2 className="heading m-0">Nothing to set up</h2>
         <p className="body m-0 text-muted">
-          Viewers follow along on the dashboard: the board, the timeline and every release. Ask the owner for the builder role to claim tasks.
+          Viewers follow along in the app: the board, the timeline and every release. Ask the owner for the builder role to claim tasks.
         </p>
       </section>
     );

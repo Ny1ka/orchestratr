@@ -2,3 +2,4 @@ dist/
 release/
 build/orx/
 app-config.json
+build/dashboard/

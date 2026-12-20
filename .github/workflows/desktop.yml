@@ -1,7 +1,7 @@
-# Builds the Orchestratr desktop app for macOS, Windows and Linux.
-# Run it from the Actions tab, or push a tag like desktop-v0.1.0. Set these repository variables first
-# (Settings > Secrets and variables > Actions > Variables): ORX_DASHBOARD_URL, ORX_SUPABASE_URL,
-# ORX_SUPABASE_PUBLISHABLE_KEY. They are public values; the app points at them.
+# Builds the Orchestratr desktop app for macOS, Windows and Linux. The app carries the whole dashboard and talks to one
+# Supabase project. Run it from the Actions tab, or push a tag like desktop-v0.1.0. Set these repository variables first
+# (Settings > Secrets and variables > Actions > Variables): ORX_SUPABASE_URL and ORX_SUPABASE_PUBLISHABLE_KEY.
+# Both are public values.
 name: Desktop app
 on:
   workflow_dispatch:
@@ -40,9 +40,10 @@ jobs:
       - run: pnpm --filter orchestratr build
       - run: pnpm --filter @orchestratr/desktop ${{ matrix.target }}
         env:
-          ORX_DASHBOARD_URL: ${{ vars.ORX_DASHBOARD_URL }}
           ORX_SUPABASE_URL: ${{ vars.ORX_SUPABASE_URL }}
           ORX_SUPABASE_PUBLISHABLE_KEY: ${{ vars.ORX_SUPABASE_PUBLISHABLE_KEY }}
+          # Invite messages point friends here for the app.
+          ORX_DOWNLOAD_URL: ${{ github.server_url }}/${{ github.repository }}/releases/latest
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - uses: actions/upload-artifact@v4
         with:
@@ -50,8 +51,8 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
 
-  # A desktop-v* tag publishes the three downloads as a GitHub release, so friends get one stable link:
-  # https://github.com/<owner>/<repo>/releases/latest (set it as NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL on the dashboard).
+  # A desktop-v* tag publishes the downloads as a GitHub release, so friends get one stable link:
+  # https://github.com/<owner>/<repo>/releases/latest, which the README's buttons and invite messages use.
   publish:
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     needs: build

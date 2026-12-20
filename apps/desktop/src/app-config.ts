@@ -1,25 +1,35 @@
-/** Baked into the app at build time by whoever hosts Orchestratr. Nothing here is secret: the publishable key is public. */
+/** Baked into the app at build time by whoever publishes it. Nothing here is secret: the publishable key is public. */
 export interface AppConfig {
-  dashboardUrl: string;
   supabaseUrl: string;
   supabasePublishableKey: string;
+  /** Where people download the app, for the invite message and the setup guide. Null when unknown. */
+  downloadUrl: string | null;
+}
+
+/**
+ * The dashboard runs inside the app, on this port of 127.0.0.1 only. Fixed, so Supabase's sign-in redirect allow-list
+ * can name it once: http://127.0.0.1:47616/**
+ */
+export const DASHBOARD_PORT = 47616;
+export const DASHBOARD_ORIGIN = `http://127.0.0.1:${DASHBOARD_PORT}`;
+
+export const APP_SCHEME = "orchestratr";
+
+function httpsUrl(raw: unknown, name: string, { allowLocal }: { allowLocal: boolean }): string {
+  if (typeof raw !== "string" || !raw) throw new Error(`app-config.json is missing ${name}.`);
+  const parsed = new URL(raw);
+  const local = parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(allowLocal && local)) throw new Error(`${name} must be https${allowLocal ? " (or http on localhost)" : ""}.`);
+  return parsed.origin + parsed.pathname.replace(/\/+$/, "");
 }
 
 export function parseAppConfig(value: unknown): AppConfig {
-  const config = value as Partial<AppConfig> | null;
-  const url = (raw: unknown, name: string): string => {
-    if (typeof raw !== "string") throw new Error(`app-config.json is missing ${name}.`);
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname))) {
-      throw new Error(`${name} must be https (or http on localhost).`);
-    }
-    return parsed.origin + parsed.pathname.replace(/\/+$/, "");
-  };
+  const config = value as Partial<Record<keyof AppConfig, unknown>> | null;
   if (typeof config?.supabasePublishableKey !== "string" || !config.supabasePublishableKey) throw new Error("app-config.json is missing supabasePublishableKey.");
   return {
-    dashboardUrl: url(config.dashboardUrl, "dashboardUrl"),
-    supabaseUrl: url(config.supabaseUrl, "supabaseUrl"),
+    supabaseUrl: httpsUrl(config.supabaseUrl, "supabaseUrl", { allowLocal: true }),
     supabasePublishableKey: config.supabasePublishableKey,
+    downloadUrl: config.downloadUrl ? httpsUrl(config.downloadUrl, "downloadUrl", { allowLocal: false }) : null,
   };
 }
 
@@ -35,7 +45,7 @@ export function isInAppUrl(target: string, config: AppConfig): boolean {
     return false;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return false;
-  const allowed = new Set([new URL(config.dashboardUrl).origin, new URL(config.supabaseUrl).origin, "https://github.com"]);
+  const allowed = new Set([DASHBOARD_ORIGIN, new URL(config.supabaseUrl).origin, "https://github.com"]);
   return allowed.has(url.origin);
 }
 
@@ -47,4 +57,33 @@ export function isExternalSafe(target: string): boolean {
   } catch {
     return false;
   }
+}
+
+const GITHUB_RESULTS = new Set(["linked", "requested", "not-configured", "expired", "not-owner", "no-repo", "no-access", "failed"]);
+
+/**
+ * The dashboard page an orchestratr:// link opens, or null for anything else. Two shapes only:
+ * orchestratr://join/<invite token>, and orchestratr://p/<slug>/settings?github=<result> (back from linking GitHub).
+ */
+export function deepLinkPath(link: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== `${APP_SCHEME}:`) return null;
+  // orchestratr://join/<token> parses with host "join"; orchestratr:///join/<token> with an empty host.
+  const parts = [url.host, ...url.pathname.split("/")].filter(Boolean);
+  if (parts.length === 2 && parts[0] === "join" && /^[A-Za-z0-9_-]{43}$/.test(parts[1]!)) return `/join/${parts[1]}`;
+  if (parts.length === 3 && parts[0] === "p" && /^[a-z0-9-]{1,64}$/.test(parts[1]!) && parts[2] === "settings") {
+    const result = url.searchParams.get("github");
+    return `/p/${parts[1]}/settings${result && GITHUB_RESULTS.has(result) ? `?github=${result}` : ""}`;
+  }
+  return null;
+}
+
+/** The orchestratr:// link among a process's arguments (Windows and Linux pass it there), if any. */
+export function deepLinkFromArgs(args: readonly string[]): string | null {
+  return args.find((arg) => arg.startsWith(`${APP_SCHEME}:`)) ?? null;
 }

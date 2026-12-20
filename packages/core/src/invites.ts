@@ -43,3 +43,29 @@ export function inviteExpiryDate(expiresInDays: number, from: Date = new Date())
 export function invitePath(token: string): string {
   return `/join/${token}`;
 }
+
+/** The desktop app registers this scheme, so orchestratr:// links open it. */
+export const APP_SCHEME = "orchestratr";
+
+/** An invite as a link that opens the desktop app on the join screen. */
+export function inviteAppLink(token: string): string {
+  return `${APP_SCHEME}://join/${token}`;
+}
+
+/** The token from whatever someone pasted: the code alone, an orchestratr:// link, or any link ending in /join/<token>. */
+export function parseInviteInput(text: string): string | null {
+  const trimmed = text.trim();
+  if (isPlausibleInviteToken(trimmed)) return trimmed;
+  const match = /\/join\/([A-Za-z0-9_-]{43})(?:[/?#]|$)/.exec(trimmed);
+  return match?.[1] ?? null;
+}
+
+/** What an owner sends a friend: where to get the app, the link that opens it, and the code to paste instead. */
+export function inviteMessage({ projectName, token, downloadUrl }: { projectName: string; token: string; downloadUrl: string | null }): string {
+  const steps = [
+    ...(downloadUrl ? [`Install Orchestratr: ${downloadUrl}`] : []),
+    `Open this link to join: ${inviteAppLink(token)}`,
+    `Or, in the app, choose Join a project and paste this code: ${token}`,
+  ];
+  return [`You're invited to ${projectName} on Orchestratr.`, "", ...steps.map((step, index) => `${index + 1}. ${step}`)].join("\n");
+}

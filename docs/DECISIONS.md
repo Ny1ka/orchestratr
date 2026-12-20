@@ -27,7 +27,7 @@ Choices the spec left open, one line of reasoning each. Newest at the bottom.
 
 ## Distribution
 
-- **Friends download one app, and nobody needs Docker.** The backend is a hosted Supabase project plus the dashboard on Vercel. The person hosting sets that up once. Friends get a desktop app (Tauri shell over the dashboard, bundling the `orx` CLI and MCP server) in M4. This replaces the spec's "skip native for v1", because the owner wants a download-and-run experience.
+- **Friends download one app, and nobody needs Docker.** (Superseded on Dec 20: see "Desktop only" at the end.) The backend is a hosted Supabase project plus the dashboard on Vercel. The person hosting sets that up once. Friends get a desktop app (Tauri shell over the dashboard, bundling the `orx` CLI and MCP server) in M4. This replaces the spec's "skip native for v1", because the owner wants a download-and-run experience.
 - **Local development uses the hosted Supabase project**, not `supabase start`. `supabase db push` works without Docker.
 
 ## M1
@@ -102,3 +102,16 @@ Choices the spec left open, one line of reasoning each. Newest at the bottom.
 - **The setup guide checks what the server can see** (GitHub linked, tasks, teammates, a first claim). Steps on someone's computer (installing the app, `orx init`) can't be seen, so they turn green with the first claim, and the guide says so. Owners get seven steps; builders three; viewers none. The guide orders "push the setup commit" before "connect GitHub", because branch protection then refuses direct pushes to main.
 - **A `desktop-v*` tag publishes the installers as a GitHub release**, and `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` points the guide at it. With it unset, the guide says to ask the host for the link rather than guessing one.
 - **The glob helpers are closed to anon** (`20261220000010_glob_grants.sql`). They were created after the blanket revoke, so they had kept PUBLIC execute.
+
+## Desktop only (Dec 20)
+
+The owner asked that Orchestratr be only the desktop app, with Supabase as the whole backend and no website, so nobody is confused about where to go.
+
+- **The app runs the dashboard itself.** `apps/web` builds as a Next.js standalone server; the desktop build copies it into the app (packages flattened into one plain `node_modules`, since installers and Windows handle pnpm's links badly, and `sharp` left out because nothing uses `next/image`). Electron starts it on its own Node at `127.0.0.1:47616` and opens the window there. The port is fixed so Supabase's redirect allow-list can name it; a small host script exits when the app's stdin pipe closes, so a crash can't leave it running. If something else holds the port, the app says so instead of showing someone else's page.
+- **Everything the old site did with secrets moved into Supabase Edge Functions.** `github-link` (`/start`, `/setup`, `/callback`) connects a project to the GitHub App, and `github-webhook` stores deliveries for the worker. The App's client secret and the webhook secret live only in function secrets, never in the app. The functions are plain TypeScript modules with their dependencies passed in, tested under Node (`supabase/tests/functions.test.ts`); they import the signing helpers straight from `packages/core`.
+- **Linking GitHub no longer leans on a site cookie.** Install starts from the app with the owner's session, the signed state rides through GitHub's `state` parameter, and the callback links only when the GitHub account that authorized is the one the owner signs in to Orchestratr with, and that account can see the repo through the installation. The callback sends the browser back to `orchestratr://p/<slug>/settings?github=<result>`.
+- **Invites are a message, an `orchestratr://join/<token>` link and a code.** The app registers the `orchestratr` scheme; links that aren't an invite or a GitHub result are ignored. Without the app, a friend installs it from the download link and pastes the code under **Join a project** (which also accepts the link). The token is still stored only as a hash.
+- **Sign-in returns to the app.** Supabase's Site URL is `http://127.0.0.1:47616`, with `http://127.0.0.1:47616/**` and `orx login`'s callback allowed.
+- **The webhook now caps the body while reading it**, not only by Content-Length, closing the gap noted in the M4 review.
+- **The Vercel project was deleted.** The GitHub OAuth app used for sign-in points its homepage at the repository.
+
