@@ -21,6 +21,12 @@ protocols:
   - name: Orchestratr
     schemes: [orchestratr]
 npmRebuild: false
+# Makes electron-builder write latest-mac.yml, latest.yml and latest-linux.yml (version, file names, SHA-512) beside the
+# installers, and app-update.yml into the app. The release publishes them; the app's Check for Updates reads them.
+# The app takes the address from its own config (updateUrl); this one is only the default written into app-update.yml.
+publish:
+  provider: generic
+  url: https://github.com/Ny1ka/orchestratr/releases/latest/download
 # Fixed file names, so the README's buttons can link to releases/latest/download/<name> and always get the newest
 # version. One universal Mac build runs on Apple silicon and Intel, so there is one Mac button.
 mac:

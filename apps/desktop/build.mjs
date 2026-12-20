@@ -34,6 +34,8 @@ const config = {
   supabaseUrl: process.env.ORX_SUPABASE_URL || fromFile.supabaseUrl,
   supabasePublishableKey: process.env.ORX_SUPABASE_PUBLISHABLE_KEY || fromFile.supabasePublishableKey,
   downloadUrl: process.env.ORX_DOWNLOAD_URL || fromFile.downloadUrl || null,
+  // Where the app checks for updates. Unset, GitHub release download pages work it out themselves.
+  updateUrl: process.env.ORX_UPDATE_URL || fromFile.updateUrl || null,
 };
 const missing = ["supabaseUrl", "supabasePublishableKey"].filter((key) => !config[key]);
 if (missing.length > 0) {

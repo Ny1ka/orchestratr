@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { APP_SCHEME, type AppConfig, DASHBOARD_ORIGIN, deepLinkFromArgs, deepLinkPath, isBrowserSignInDone, isExternalSafe, isInAppUrl, parseAppConfig } from "./app-config";
 import { startDashboard } from "./dashboard-server";
 import { isOwnShim, planOrxInstall, PROFILE_LINE, profileFile } from "./orx-install";
+import { createUpdater, reportFailedMacUpdate, type Updater } from "./updater";
 
 const DARK_BACKGROUND = "#0b0b0d";
 
@@ -141,9 +142,28 @@ async function installOrxCommand(config: AppConfig, window: BrowserWindow | null
   }
 }
 
-function buildMenu(config: AppConfig, getWindow: () => BrowserWindow | null): void {
+function buildMenu(config: AppConfig, getWindow: () => BrowserWindow | null, updater: Updater): void {
+  const checkForUpdates: MenuItemConstructorOptions = { label: "Check for Updates…", click: () => void updater.check({ quiet: false }) };
   const template: MenuItemConstructorOptions[] = [
-    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    ...(process.platform === "darwin"
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: "about" },
+              checkForUpdates,
+              { type: "separator" },
+              { role: "services" },
+              { type: "separator" },
+              { role: "hide" },
+              { role: "hideOthers" },
+              { role: "unhide" },
+              { type: "separator" },
+              { role: "quit" },
+            ] satisfies MenuItemConstructorOptions[],
+          },
+        ]
+      : []),
     {
       label: "File",
       submenu: [
@@ -155,7 +175,13 @@ function buildMenu(config: AppConfig, getWindow: () => BrowserWindow | null): vo
     { role: "editMenu" },
     { role: "viewMenu" },
     { role: "windowMenu" },
-    { role: "help", submenu: [{ label: "How Orchestratr works", click: () => openExternal("https://github.com/Ny1ka/orchestratr#readme") }] },
+    {
+      role: "help",
+      submenu: [
+        { label: "How Orchestratr works", click: () => openExternal("https://github.com/Ny1ka/orchestratr#readme") },
+        ...(process.platform === "darwin" ? [] : [{ type: "separator" as const }, checkForUpdates]),
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -217,7 +243,7 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     try {
-      stopDashboard = await startDashboard(config, { root: dashboardRoot(), logFile: join(app.getPath("userData"), "dashboard.log") });
+      stopDashboard = await startDashboard(config, { root: dashboardRoot(), logFile: join(app.getPath("userData"), "dashboard.log"), version: app.getVersion() });
     } catch (error) {
       dialog.showErrorBox("Orchestratr couldn't start", (error as Error).message);
       app.quit();
@@ -225,7 +251,8 @@ if (!app.requestSingleInstanceLock()) {
     }
     appConfig = config;
     dashboardReady = true;
-    buildMenu(config, () => mainWindow);
+    const updater = createUpdater(config, () => mainWindow);
+    buildMenu(config, () => mainWindow, updater);
     openWindow(config, pendingPath);
     pendingPath = "/";
     app.on("activate", () => {
@@ -234,6 +261,9 @@ if (!app.requestSingleInstanceLock()) {
     await installOrxCommand(config, mainWindow, { quietIfCurrent: true }).catch((error: unknown) =>
       dialog.showErrorBox("Couldn't install the orx command", (error as Error).message),
     );
+    await reportFailedMacUpdate(config, mainWindow);
+    // Look for a newer release once the window is up; say nothing unless there is one.
+    setTimeout(() => void updater.check({ quiet: true }), 5_000);
   });
 
   app.on("window-all-closed", () => {

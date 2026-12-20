@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabasePublicEnv } from "@/lib/env";
 
-const PUBLIC_PATH_PREFIXES = ["/login", "/auth/", "/join/"];
+const PUBLIC_PATH_PREFIXES = ["/login", "/auth/", "/join/", "/health"];
 
 function isPublicPath(pathname: string): boolean {
   if (process.env.NODE_ENV === "development" && pathname.startsWith("/dev/")) return true;

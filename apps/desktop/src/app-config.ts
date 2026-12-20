@@ -4,6 +4,16 @@ export interface AppConfig {
   supabasePublishableKey: string;
   /** Where people download the app, for the invite message and the setup guide. Null when unknown. */
   downloadUrl: string | null;
+  /**
+   * Where the app looks for updates: the folder holding each release's latest*.yml and installers. For GitHub releases
+   * it follows from the download page (…/releases/latest/download). Null when the app can't update itself.
+   */
+  updateUrl: string | null;
+}
+
+/** GitHub serves the newest release's files at …/releases/latest/download/<name>. */
+function updateUrlFor(downloadUrl: string | null): string | null {
+  return downloadUrl && /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/latest$/.test(downloadUrl) ? `${downloadUrl}/download` : null;
 }
 
 /**
@@ -26,10 +36,12 @@ function httpsUrl(raw: unknown, name: string, { allowLocal }: { allowLocal: bool
 export function parseAppConfig(value: unknown): AppConfig {
   const config = value as Partial<Record<keyof AppConfig, unknown>> | null;
   if (typeof config?.supabasePublishableKey !== "string" || !config.supabasePublishableKey) throw new Error("app-config.json is missing supabasePublishableKey.");
+  const downloadUrl = config.downloadUrl ? httpsUrl(config.downloadUrl, "downloadUrl", { allowLocal: false }) : null;
   return {
     supabaseUrl: httpsUrl(config.supabaseUrl, "supabaseUrl", { allowLocal: true }),
     supabasePublishableKey: config.supabasePublishableKey,
-    downloadUrl: config.downloadUrl ? httpsUrl(config.downloadUrl, "downloadUrl", { allowLocal: false }) : null,
+    downloadUrl,
+    updateUrl: config.updateUrl ? httpsUrl(config.updateUrl, "updateUrl", { allowLocal: true }) : updateUrlFor(downloadUrl),
   };
 }
 
