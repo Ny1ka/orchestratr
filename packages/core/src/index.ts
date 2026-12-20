@@ -11,3 +11,4 @@ export * from "./slug";
 export * from "./sync";
 export * from "./templates";
 export * from "./time";
+export * from "./merging";

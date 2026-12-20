@@ -190,9 +190,10 @@ describe("sync reports, contracts, progress and merges", () => {
     expect((await db.query<{ type: string }>(`select type from public.events order by id desc limit 1`)).rows[0]!.type).toBe("merge_queued");
   });
 
-  it("drops a queued merge when the claim is released", async () => {
+  it("cancels a queued merge when the claim is released", async () => {
     await asUser(db, AIDAN, () => db.query(`select public.request_merge($1)`, [AIDAN_CLAIM]));
     await asUser(db, AIDAN, () => db.query(`select public.release_claim($1)`, [AIDAN_CLAIM]));
-    expect((await db.query(`select 1 from public.merge_queue where claim_id = $1`, [AIDAN_CLAIM])).rows).toHaveLength(0);
+    const entries = await db.query<{ state: string }>(`select state from public.merge_queue where claim_id = $1`, [AIDAN_CLAIM]);
+    expect(entries.rows).toEqual([{ state: "cancelled" }]);
   });
 });

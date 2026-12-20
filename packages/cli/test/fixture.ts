@@ -138,6 +138,8 @@ export async function createFixture(): Promise<Fixture> {
     omar: await person(OMAR, "omar", "codex"),
     taskIds,
     advanceMain(path, content) {
+      git(seed, "fetch", "--quiet", "origin");
+      git(seed, "merge", "--quiet", "--ff-only", "origin/main");
       commitFile(seed, path, content, `main: ${path}`);
       git(seed, "push", "--quiet", "origin", "main");
     },

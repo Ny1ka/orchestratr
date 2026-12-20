@@ -21,3 +21,6 @@ next-env.d.ts
 .vercel
 supabase/.branches
 supabase/.temp
+
+# Merge queue worker repository copies
+.worker-data/

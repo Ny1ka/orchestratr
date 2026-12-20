@@ -62,3 +62,13 @@ export async function asUser<T>(db: PGlite, userId: string | null, fn: () => Pro
     await db.query(`select set_config('request.jwt.claim.sub', '', false)`);
   }
 }
+
+/** Runs fn as the service role (the worker and webhook handlers), which bypasses RLS. */
+export async function asService<T>(db: PGlite, fn: () => Promise<T>): Promise<T> {
+  await db.exec("set role service_role");
+  try {
+    return await fn();
+  } finally {
+    await db.exec("reset role");
+  }
+}

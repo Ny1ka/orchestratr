@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { PGlite } from "@electric-sql/pglite";
 import type { TaskStatus } from "@orchestratr/core";
-import { asUser } from "../../../supabase/tests/harness";
+import { asService, asUser } from "../../../supabase/tests/harness";
 import type {
   ActiveWork,
   ClaimRequest,
@@ -25,6 +25,13 @@ export class TestServer {
 
   run<T>(userId: string, fn: (db: PGlite) => Promise<T>): Promise<T> {
     const next = this.queue.then(() => asUser(this.db, userId, () => fn(this.db)));
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Runs as the service role, the way the merge queue worker does. */
+  service<T>(fn: (db: PGlite) => Promise<T>): Promise<T> {
+    const next = this.queue.then(() => asService(this.db, () => fn(this.db)));
     this.queue = next.catch(() => undefined);
     return next;
   }
