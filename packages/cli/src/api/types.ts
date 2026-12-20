@@ -55,6 +55,26 @@ export interface ProjectContext {
   contract_changes: ContractChangeListing[];
 }
 
+export interface MergeStatus {
+  entry_id: string;
+  claim_id: string;
+  state: "queued" | "rebasing" | "checking" | "merged" | "bounced" | "cancelled";
+  position: number;
+  pr_number: number | null;
+  report: { reason?: string; summary?: string; files?: string[]; hunks?: Record<string, string>; otherTasks?: { number: number; title: string; description: string }[]; recentCommits?: { sha: string; subject: string }[]; failedChecks?: string[] };
+  updated_at: string;
+}
+
+export interface LastMerge {
+  entry_id: string;
+  claim_id: string;
+  sha: string | null;
+  at: string;
+  number: number;
+  title: string;
+  by: string;
+}
+
 export interface Suggestion {
   task_id: string;
   number: number;
@@ -109,6 +129,10 @@ export interface CoordinationApi {
   logProgress(claimId: string, note: string): Promise<void>;
   updateTask(taskId: string, changes: { status?: TaskStatus; description?: string }): Promise<void>;
   requestMerge(claimId: string): Promise<number>;
-  /** Calls onChange whenever claims, leases or sync reports in the project change. Returns an unsubscribe function. */
+  /** Where the caller's own claims stand in the merge queue (last 7 days), newest first. */
+  myMergeStatus(projectId: string): Promise<MergeStatus[]>;
+  /** The newest merge onto the default branch, so everyone knows when main moved. */
+  lastMerge(projectId: string): Promise<LastMerge | null>;
+  /** Calls onChange whenever claims, leases, sync reports, contract changes or the merge queue change. Returns an unsubscribe function. */
   subscribe(projectId: string, onChange: () => void): () => void;
 }

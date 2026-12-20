@@ -69,10 +69,21 @@ export function createMcpServer(options: McpOptions): { server: McpServer; coord
     () =>
       respond(async (c) => {
         const context = await c.context();
+        const queue = context.my_claims.length > 0 ? await c.api.myMergeStatus(c.projectId) : [];
         return {
           project: context.project,
           your_role: context.my_role,
-          your_claims: context.my_claims.map(({ number, title, branch, worktreePath, globs }) => ({ number, title, branch, worktree: worktreePath, lease: globs })),
+          your_claims: context.my_claims.map(({ claimId, number, title, branch, worktreePath, globs }) => {
+            const merge = queue.find((status) => status.claim_id === claimId);
+            return {
+              number,
+              title,
+              branch,
+              worktree: worktreePath,
+              lease: globs,
+              merge: merge ? { state: merge.state, position: merge.position, ...(merge.state === "bounced" ? { why: merge.report.summary } : {}) } : null,
+            };
+          }),
           active_work: context.active_work.map(({ number, title, user_name, agent, branch, globs, progress_note, last_heartbeat }) => ({ number, title, by: user_name, agent, branch, lease: globs, progress: progress_note, last_heartbeat })),
           phases: context.phases,
           areas: context.areas,
@@ -170,12 +181,13 @@ export function createMcpServer(options: McpOptions): { server: McpServer; coord
     "check_conflicts",
     {
       title: "Check conflicts",
-      description: "Fetches, rebases onto main if your worktree is clean, dry-runs merges against main and every other active branch, then pushes your branch. Returns clean, overlap or conflict with the files and conflict hunks. Call before committing batches and before request_merge.",
+      description: "Fetches, rebases onto main if your worktree is clean, dry-runs merges against main and every other active branch, then pushes your branch. Returns clean, overlap or conflict with the files and conflict hunks, plus your merge queue status (and the bounce report if the queue sent it back). Call before committing batches and before request_merge.",
       inputSchema: { task: taskNumber },
     },
     ({ task }) =>
       respond(async (c) => {
         const report = await c.sync(task);
+        const queue = await c.mergeStatus(report.claim.claimId);
         return {
           result: report.result,
           summary: report.summary,
@@ -186,6 +198,9 @@ export function createMcpServer(options: McpOptions): { server: McpServer; coord
           lease_overlaps: report.leaseOverlaps.map(({ userName, title, branch, globs }) => ({ with: userName, task: title, branch, globs })),
           outside_lease: report.outsideLease,
           uncommitted: report.dirtyFiles,
+          merge_queue: queue
+            ? { state: queue.state, position: queue.position, pull_request: queue.pr_number, ...(queue.state === "bounced" ? { bounce: queue.report } : {}) }
+            : null,
         };
       }),
   );
@@ -213,13 +228,13 @@ export function createMcpServer(options: McpOptions): { server: McpServer; coord
     "request_merge",
     {
       title: "Request merge",
-      description: "Finishes your task: a final check, push, and a place in the merge queue. Refuses if there are uncommitted changes or a conflict.",
+      description: "Finishes your task: a final check, push, and a place in the merge queue, which opens the pull request and merges when checks pass. Refuses if there are uncommitted changes or a conflict. If the queue bounces it, fix what the report says and call this again.",
       inputSchema: { task: taskNumber },
     },
     ({ task }) =>
       respond(async (c) => {
         const result = await c.done(task);
-        return `#${result.claim.number} is queued for merge at position ${result.position}. ${result.summary}`;
+        return `#${result.claim.number} is queued for merge at position ${result.position}. The queue brings it up to date with ${options.config.defaultBranch}, opens a pull request and merges once every check passes. If it bounces you'll be told why. ${result.summary}`;
       }),
   );
 
@@ -256,7 +271,8 @@ export async function runMcpServer(options: McpOptions, transport: Transport): P
     timer = setTimeout(() => {
       running = running
         .then(async () => {
-          for (const text of await coordinator().checkAllLeaseOverlaps()) await notify(text);
+          const c = coordinator();
+          for (const text of [...(await c.checkMergeQueue()), ...(await c.checkAllLeaseOverlaps())]) await notify(text);
         })
         .catch(() => undefined);
     }, WATCH_DEBOUNCE_MS);

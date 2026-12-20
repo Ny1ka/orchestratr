@@ -7,6 +7,8 @@ import type {
   ClaimResult,
   ContractChangeRecord,
   CoordinationApi,
+  LastMerge,
+  MergeStatus,
   ProjectContext,
   ProjectSummary,
   SyncReportRecord,
@@ -138,9 +140,17 @@ export class SupabaseCoordinationApi implements CoordinationApi {
     return this.rpc("request_merge", { target_claim_id: claimId });
   }
 
+  myMergeStatus(projectId: string): Promise<MergeStatus[]> {
+    return this.rpc("my_merge_status", { target_project_id: projectId });
+  }
+
+  lastMerge(projectId: string): Promise<LastMerge | null> {
+    return this.rpc("last_merge", { target_project_id: projectId });
+  }
+
   subscribe(projectId: string, onChange: () => void): () => void {
     const channel = this.client.channel(`orx:${projectId}:${Math.random().toString(36).slice(2)}`);
-    for (const table of ["claims", "leases", "sync_reports", "contract_changes"]) {
+    for (const table of ["claims", "leases", "sync_reports", "contract_changes", "merge_queue"]) {
       channel.on("postgres_changes", { event: "*", schema: "public", table, filter: `project_id=eq.${projectId}` }, onChange);
     }
     channel.subscribe();

@@ -8,6 +8,8 @@ import type {
   ClaimResult,
   ContractChangeRecord,
   CoordinationApi,
+  LastMerge,
+  MergeStatus,
   ProjectContext,
   ProjectSummary,
   SyncReportRecord,
@@ -154,6 +156,14 @@ export class PgliteCoordinationApi implements CoordinationApi {
     const value = await this.one<number>(`select public.request_merge($1) as value`, [claimId]);
     this.server.changed(await this.projectOfClaim(claimId));
     return value;
+  }
+
+  myMergeStatus(projectId: string): Promise<MergeStatus[]> {
+    return this.one(`select public.my_merge_status($1) as value`, [projectId]);
+  }
+
+  lastMerge(projectId: string): Promise<LastMerge | null> {
+    return this.one(`select public.last_merge($1) as value`, [projectId]);
   }
 
   subscribe(projectId: string, onChange: () => void): () => void {

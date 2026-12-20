@@ -48,6 +48,9 @@ export interface LocalState {
   warnings: Warning[];
   lastSyncAt: string | null;
   lastHeartbeatAt: string | null;
+  /** Merge queue updates already reported (entry id + state), and the last merge onto main we reacted to. */
+  seenQueueUpdates?: string[];
+  lastSeenMerge?: string | null;
 }
 
 const MAX_WARNINGS = 50;

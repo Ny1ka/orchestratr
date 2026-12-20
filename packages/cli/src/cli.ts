@@ -140,7 +140,13 @@ async function status(): Promise<void> {
   out(`${context.project.name}${context.project.version ? ` v${context.project.version}` : ""} · you are ${context.my_role ?? "not a member"}`);
   out();
   out(context.my_claims.length === 0 ? "You have no claims here." : "Your claims");
-  for (const claim of context.my_claims) out(`  #${claim.number} ${claim.title}\n     ${claim.branch} · ${claim.worktreePath}\n     lease: ${claim.globs.join(", ") || "(none)"}`);
+  const queue = context.my_claims.length > 0 ? await coordinator.api.myMergeStatus(coordinator.projectId) : [];
+  for (const claim of context.my_claims) {
+    out(`  #${claim.number} ${claim.title}\n     ${claim.branch} · ${claim.worktreePath}\n     lease: ${claim.globs.join(", ") || "(none)"}`);
+    const merge = queue.find((status) => status.claim_id === claim.claimId);
+    if (merge?.state === "bounced") out(`     merge bounced: ${merge.report.summary ?? merge.report.reason ?? ""}`);
+    else if (merge && merge.state !== "cancelled" && merge.state !== "merged") out(`     merge queue: ${merge.state}, position ${merge.position}${merge.pr_number ? `, PR #${merge.pr_number}` : ""}`);
+  }
   const others = context.active_work.filter((work) => !context.my_claims.some((claim) => claim.claimId === work.claim_id));
   if (others.length > 0) {
     out();
@@ -224,7 +230,7 @@ async function done(args: string[]): Promise<void> {
   const { positionals } = parseArgs({ args, allowPositionals: true });
   const { coordinator } = await openSession();
   const result = await coordinator.done(parseTaskNumber(positionals[0]));
-  out(`#${result.claim.number} is queued for merge (position ${result.position}).`);
+  out(`#${result.claim.number} is queued for merge (position ${result.position}). The queue opens the pull request and merges once checks pass.`);
   out(result.summary);
 }
 

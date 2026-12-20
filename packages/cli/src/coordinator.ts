@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 export { OrxError } from "./errors";
 import { describeArea, taskBranchName, type AgentKind, type TaskStatus } from "@orchestratr/core";
-import type { ActiveWork, ClaimResult, CoordinationApi, ProjectContext, Suggestion, TaskListing } from "./api/types";
+import type { ActiveWork, ClaimResult, CoordinationApi, MergeStatus, ProjectContext, Suggestion, TaskListing } from "./api/types";
 import {
   addWarning,
   claimForPath,
@@ -205,6 +205,67 @@ export class Coordinator {
     const fresh: string[] = [];
     for (const claim of this.localClaims()) fresh.push(...(await this.checkLeaseOverlaps(claim, work)).fresh);
     return fresh;
+  }
+
+  /**
+   * Reacts to the merge queue: a bounce of your own task comes with its report, a merge of your own task
+   * tidies its worktree, and a teammate's merge (main moved) triggers a check of every branch you hold.
+   * Each update is reported once. Returns the new warnings.
+   */
+  async checkMergeQueue(): Promise<string[]> {
+    const claims = this.localClaims();
+    if (claims.length === 0) return [];
+    const state = readState(this.repo);
+    const seen = new Set(state.seenQueueUpdates ?? []);
+    const fresh: string[] = [];
+    const finished: string[] = [];
+
+    for (const status of await this.api.myMergeStatus(this.projectId)) {
+      const claim = claims.find((entry) => entry.claimId === status.claim_id);
+      const key = `${status.entry_id}:${status.state}`;
+      if (!claim || seen.has(key)) continue;
+      if (status.state === "bounced") {
+        seen.add(key);
+        const files = status.report.files?.length ? ` Files: ${status.report.files.join(", ")}.` : "";
+        fresh.push(`The merge of #${claim.number} bounced. ${status.report.summary ?? ""}${files} check_conflicts shows the full report.`.replace(/\s+/g, " ").trim());
+      } else if (status.state === "merged") {
+        seen.add(key);
+        finished.push(claim.claimId);
+        const removed = await this.removeWorktreeIfClean(claim);
+        fresh.push(`#${claim.number} "${claim.title}" is merged into ${this.config.defaultBranch}.${removed ? " Its worktree was removed." : ` Its worktree at ${claim.worktreePath} still has changes, so it was kept.`}`);
+      }
+    }
+
+    const last = await this.api.lastMerge(this.projectId);
+    let lastSeenMerge = state.lastSeenMerge ?? null;
+    if (last && last.entry_id !== lastSeenMerge) {
+      lastSeenMerge = last.entry_id;
+      const waiting = claims.filter((claim) => !finished.includes(claim.claimId) && claim.claimId !== last.claim_id && Date.parse(last.at) > Date.parse(claim.claimedAt));
+      for (const claim of waiting) {
+        const report = await this.sync(claim.number, { rebase: false, push: false }).catch(() => null);
+        const status = report ? report.summary : "Run check_conflicts to see how your branch stands.";
+        fresh.push(`${this.config.defaultBranch} moved: #${last.number} "${last.title}" by ${last.by} was merged. For your #${claim.number}: ${status}`);
+      }
+    }
+
+    updateState(this.repo, (next) => {
+      next.seenQueueUpdates = [...seen].slice(-100);
+      next.lastSeenMerge = lastSeenMerge;
+      for (const claimId of finished) delete next.claims[claimId];
+    });
+    return fresh.filter((text) => addWarning(this.repo, null, text) !== null);
+  }
+
+  /** The newest merge queue entry for a claim, with its bounce report if it bounced. */
+  async mergeStatus(claimId: string): Promise<MergeStatus | null> {
+    return (await this.api.myMergeStatus(this.projectId)).find((status) => status.claim_id === claimId) ?? null;
+  }
+
+  private async removeWorktreeIfClean(claim: LocalClaim): Promise<boolean> {
+    if (!existsSync(claim.worktreePath)) return true;
+    const dirty = await this.repo.git.at(claim.worktreePath).dirtyFiles().catch(() => ["?"]);
+    if (dirty.length > 0) return false;
+    return (await this.repo.git.raw(["worktree", "remove", claim.worktreePath], { allowFailure: true })).code === 0;
   }
 
   /** Drops local claims the server no longer considers active (released elsewhere, merged, or gone stale). */
