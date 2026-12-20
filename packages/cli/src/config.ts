@@ -34,6 +34,8 @@ export interface LocalClaim {
   knownOverlaps?: string[];
   /** What the last git dry-run found, ignoring leases. A cleared lease overlap only reports clean if this is clean. */
   lastFileResult?: "clean" | "overlap" | "conflict";
+  /** The last contract summary recorded for this branch, so each change is announced once. */
+  recordedContracts?: string;
 }
 
 export interface Warning {

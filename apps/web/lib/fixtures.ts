@@ -1,5 +1,5 @@
 import type { TaskStatus } from "@orchestratr/core";
-import type { EventRow, ProjectSnapshot, ReleaseRow, TaskRow } from "@/lib/types";
+import type { EventRow, PeopleActivity, ProjectSnapshot, ReleaseRow, TaskRow } from "@/lib/types";
 
 /** The seeded demo project as in-memory rows, for the development-only preview routes. */
 export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
@@ -169,4 +169,18 @@ export function demoMergeEvents(now: Date = new Date()): EventRow[] {
     payload_json: { task_number: number, title, pr_number: 40 + number },
     created_at: ago(minutes),
   }));
+}
+
+/** Agents used over the last months and this week's finished work, matching the demo merges. */
+export function demoPeopleActivity(now: Date = new Date()): PeopleActivity {
+  return {
+    agentHistory: [
+      { user_id: "u-nia", agent: "claude-code" },
+      { user_id: "u-nia", agent: "human" },
+      { user_id: "u-aidan", agent: "codex" },
+      { user_id: "u-aidan", agent: "claude-code" },
+      { user_id: "u-noor", agent: "claude-code" },
+    ],
+    recentEvents: demoMergeEvents(now),
+  };
 }

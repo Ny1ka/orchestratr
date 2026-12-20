@@ -13,3 +13,7 @@ export async function previewSaveTask(): Promise<BoardActionResult> {
 export async function previewPhaseAction(): Promise<{ error: string | null }> {
   return { error: process.env.NODE_ENV === "development" ? null : "Not available" };
 }
+
+export async function previewAreaAction(): Promise<{ error: string | null }> {
+  return { error: process.env.NODE_ENV === "development" ? null : "Not available" };
+}

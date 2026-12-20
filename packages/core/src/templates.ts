@@ -58,3 +58,30 @@ export const PROJECT_TEMPLATES: Record<TemplateId, ProjectTemplate> = {
 export function isTemplateId(value: string): value is TemplateId {
   return (TEMPLATE_IDS as readonly string[]).includes(value);
 }
+
+const ASSET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+
+export function isValidAssetName(name: string): boolean {
+  return ASSET_NAME_PATTERN.test(name);
+}
+
+/**
+ * An exclusive area for one piece of Studio-only work (a map, a model), exported from Studio as assets/<Name>.rbxm.
+ * Only one claim can hold it, and it also blocks the whole Assets area while held.
+ */
+export function assetArea(name: string): TemplateArea {
+  return { name: `Assets/${name}`, globs: [`assets/${name}.rbxm`, `assets/${name}.rbxmx`, `assets/${name}/**`], exclusive: true };
+}
+
+const GLOB_MAX_LENGTH = 200;
+const GLOBS_MAX = 20;
+
+/** Area globs typed one per line or comma-separated. Null when any is unusable (absolute, `..`, too long). */
+export function parseAreaGlobs(text: string): string[] | null {
+  const globs = [...new Set(text.split(/[\n,]/).map((glob) => glob.trim().replace(/^\.\//, "")).filter(Boolean))];
+  if (globs.length === 0 || globs.length > GLOBS_MAX) return null;
+  const usable = globs.every(
+    (glob) => glob.length <= GLOB_MAX_LENGTH && !glob.startsWith("/") && !glob.includes("\\") && !glob.split("/").includes("..") && !/^[A-Za-z]:/.test(glob),
+  );
+  return usable ? globs : null;
+}

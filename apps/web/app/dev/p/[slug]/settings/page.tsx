@@ -1,4 +1,5 @@
-import { previewPhaseAction } from "@/app/dev/actions";
+import { previewAreaAction, previewPhaseAction } from "@/app/dev/actions";
+import { AreaEditor } from "@/components/settings/AreaEditor";
 import { GitHubSection } from "@/components/settings/GitHubSection";
 import { PhaseEditor } from "@/components/settings/PhaseEditor";
 import { assertDevPreview } from "@/lib/dev";
@@ -22,6 +23,18 @@ export default function DevSettingsPage() {
           taskCounts={taskCounts}
           canEdit
           actions={{ addPhase: previewPhaseAction, updatePhase: previewPhaseAction, reorderPhases: previewPhaseAction, deletePhase: previewPhaseAction }}
+        />
+      </section>
+      <section className="flex flex-col gap-4 border-t border-border pt-6" aria-labelledby="areas-heading">
+        <h2 id="areas-heading" className="label m-0">
+          File areas
+        </h2>
+        <AreaEditor
+          areas={snapshot.areas}
+          taskCounts={{}}
+          canEdit
+          showAssets
+          actions={{ addArea: previewAreaAction, addAsset: previewAreaAction, updateArea: previewAreaAction, deleteArea: previewAreaAction }}
         />
       </section>
     </div>

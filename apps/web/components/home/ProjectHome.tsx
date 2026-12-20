@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PROGRESS_RULE_TEXT, toPercent } from "@orchestratr/core";
 import { ActivityFeed, AvatarStack, ClaimRow, PhaseCard, ProgressBar, SyncPill } from "@orchestratr/ui";
 import { CopyButton } from "@/components/CopyButton";
+import { TeamCreateBanner } from "@/components/home/TeamCreateBanner";
 import type { HomeView } from "@/lib/views";
 
 const CLAIM_COMMAND = "orx claim";
@@ -30,6 +31,8 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
           </Link>
         ) : null}
       </header>
+
+      {project.template === "roblox" ? <TeamCreateBanner projectId={project.id} /> : null}
 
       <section className="orx-card orx-hero" aria-label="Overall progress" title={PROGRESS_RULE_TEXT}>
         <div>

@@ -9,6 +9,7 @@ import type {
   InviteRow,
   MemberRow,
   MergeQueueRow,
+  PeopleActivity,
   PhaseRow,
   ProjectRow,
   ProjectSnapshot,
@@ -185,4 +186,24 @@ export async function getMergeEvents(projectId: string): Promise<EventRow[]> {
     .limit(MERGE_EVENT_LIMIT);
   if (error) throw error;
   return (data ?? []) as EventRow[];
+}
+
+const PEOPLE_AGENT_WINDOW_DAYS = 90;
+const PEOPLE_DONE_WINDOW_DAYS = 7;
+
+export async function getPeopleActivity(projectId: string, now: Date = new Date()): Promise<PeopleActivity> {
+  const supabase = await createClient();
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+  const [claims, events] = await Promise.all([
+    supabase.from("claims").select("user_id, agent").eq("project_id", projectId).gte("started_at", daysAgo(PEOPLE_AGENT_WINDOW_DAYS)),
+    supabase
+      .from("events")
+      .select("id, type, actor_id, payload_json, created_at")
+      .eq("project_id", projectId)
+      .in("type", ["merged", "task_moved"])
+      .gte("created_at", daysAgo(PEOPLE_DONE_WINDOW_DAYS)),
+  ]);
+  if (claims.error) throw claims.error;
+  if (events.error) throw events.error;
+  return { agentHistory: (claims.data ?? []) as PeopleActivity["agentHistory"], recentEvents: (events.data ?? []) as EventRow[] };
 }

@@ -111,7 +111,7 @@ export interface BoardView {
 
 const HOME_ACTIVITY_LIMIT = 8;
 
-function latestReportsByClaim(reports: readonly SyncReportRow[]): Map<string, SyncReportRow> {
+export function latestReportsByClaim(reports: readonly SyncReportRow[]): Map<string, SyncReportRow> {
   const latest = new Map<string, SyncReportRow>();
   for (const report of reports) {
     const current = latest.get(report.claim_id);
@@ -120,7 +120,7 @@ function latestReportsByClaim(reports: readonly SyncReportRow[]): Map<string, Sy
   return latest;
 }
 
-function healthOf(claim: ClaimRow, reports: Map<string, SyncReportRow>, now: Date): ClaimHealth {
+export function healthOf(claim: ClaimRow, reports: Map<string, SyncReportRow>, now: Date): ClaimHealth {
   return claimHealth(reports.get(claim.id)?.result ?? null, new Date(claim.last_heartbeat), now);
 }
 
@@ -146,7 +146,7 @@ function buildPeople(snapshot: ProjectSnapshot, now: Date): Map<string, PersonVi
   );
 }
 
-function latestQueueEntryByClaim(entries: readonly MergeQueueRow[]): Map<string, MergeQueueRow> {
+export function latestQueueEntryByClaim(entries: readonly MergeQueueRow[]): Map<string, MergeQueueRow> {
   const latest = new Map<string, MergeQueueRow>();
   for (const entry of entries) {
     const seen = latest.get(entry.claim_id);

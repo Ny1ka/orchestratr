@@ -123,3 +123,9 @@ export interface ProjectSnapshot {
   mergeQueue: MergeQueueRow[];
   events: EventRow[];
 }
+
+/** What the People view needs beyond the snapshot: recent finishing events and which agents each person has used. */
+export interface PeopleActivity {
+  agentHistory: { user_id: string; agent: ClaimRow["agent"] }[];
+  recentEvents: EventRow[];
+}

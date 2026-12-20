@@ -15,3 +15,4 @@ export * from "./merging";
 export * from "./signing";
 export * from "./timeline";
 export * from "./scaffolds";
+export * from "./contracts";

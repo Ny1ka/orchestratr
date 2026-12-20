@@ -15,6 +15,7 @@ import {
   type Warning,
 } from "./config";
 import { OrxError } from "./errors";
+import { detectContractChanges } from "./contract-detection";
 import { gitVersionSupportsMergeTree } from "./git";
 import { leaseOverlapsFor, leaseOverlapWarning, reportDetails, summarizeFullSync, syncClaim, type FullSyncReport, type SyncOptions } from "./sync";
 
@@ -283,7 +284,7 @@ export class Coordinator {
     });
   }
 
-  async sync(taskNumber?: number, options: SyncOptions = { rebase: true, push: true }): Promise<FullSyncReport & { claim: LocalClaim; summary: string }> {
+  async sync(taskNumber?: number, options: SyncOptions = { rebase: true, push: true }): Promise<FullSyncReport & { claim: LocalClaim; summary: string; contracts: string | null }> {
     const claim = this.resolveClaim(taskNumber);
     if (!(this.gitChecked ??= await gitVersionSupportsMergeTree(this.repo.git))) {
       throw new OrxError("orx needs git 2.38 or newer for dry-run merges. Update git and try again.");
@@ -303,7 +304,34 @@ export class Coordinator {
     for (const conflict of report.conflicts) {
       addWarning(this.repo, claim.claimId, `Conflict with ${conflict.against} in ${conflict.files.join(", ")}. Resolve it on ${claim.branch}.`);
     }
-    return { ...report, claim, summary: summarizeFullSync(report) };
+    const contracts = await this.announceContractChanges(claim);
+    const summary = summarizeFullSync(report);
+    return { ...report, claim, contracts, summary: contracts ? `${summary}\nContract change recorded for your teammates: ${contracts}` : summary };
+  }
+
+  /**
+   * For templates with contract rules (Roblox): records what changed in remotes and Shared exports on this
+   * branch, once per distinct change, so every other agent hears about it. Returns the new summary, if any.
+   */
+  async announceContractChanges(claim: LocalClaim): Promise<string | null> {
+    if (this.config.template !== "roblox") return null;
+    const { changes, summary } = await detectContractChanges(claim.worktreePath, `${this.config.remote}/${this.config.defaultBranch}`);
+    const previous = readState(this.repo).claims[claim.claimId]?.recordedContracts ?? "";
+    if (summary === previous) return null;
+    updateState(this.repo, (state) => {
+      const stored = state.claims[claim.claimId];
+      if (stored) stored.recordedContracts = summary;
+    });
+    if (!summary) return null;
+    const first = changes[0]!;
+    await this.api.recordContractChange({
+      projectId: this.projectId,
+      claimId: claim.claimId,
+      kind: changes.every((change) => change.kind === "remote") ? "remote" : changes.every((change) => change.kind === "export") ? "module_export" : "luau",
+      name: changes.length === 1 ? first.name : `${changes.length} changes`,
+      summary,
+    });
+    return summary;
   }
 
   async declareFiles(globs: string[], taskNumber?: number): Promise<{ claim: LocalClaim; globs: string[]; overlaps: string[] }> {

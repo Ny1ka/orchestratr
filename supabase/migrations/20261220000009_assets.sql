@@ -113,3 +113,6 @@ begin
                             'title', task.title, 'branch', claim_branch, 'globs', to_jsonb(lease_globs));
 end;
 $$;
+
+-- One area per name in a project, so "Assets/Map" means one thing.
+create unique index areas_project_name_key on public.areas (project_id, lower(name));

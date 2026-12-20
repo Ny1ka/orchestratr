@@ -72,3 +72,21 @@ describe("timeline scale", () => {
     expect(scale.today).toBeGreaterThan(50);
   });
 });
+
+describe("asset areas and area globs", async () => {
+  const { assetArea, isValidAssetName, parseAreaGlobs } = await import("../src");
+
+  it("names an exclusive area per asset", () => {
+    expect(assetArea("Map")).toEqual({ name: "Assets/Map", globs: ["assets/Map.rbxm", "assets/Map.rbxmx", "assets/Map/**"], exclusive: true });
+    expect(isValidAssetName("Lobby_2")).toBe(true);
+    expect(isValidAssetName("../etc")).toBe(false);
+    expect(isValidAssetName("")).toBe(false);
+  });
+
+  it("parses globs one per line or comma-separated and refuses escapes", () => {
+    expect(parseAreaGlobs("src/Round/**\n ./src/Shared/Round.luau, src/Round/**")).toEqual(["src/Round/**", "src/Shared/Round.luau"]);
+    expect(parseAreaGlobs("/etc/**")).toBeNull();
+    expect(parseAreaGlobs("src/../secrets/**")).toBeNull();
+    expect(parseAreaGlobs("  \n ")).toBeNull();
+  });
+});

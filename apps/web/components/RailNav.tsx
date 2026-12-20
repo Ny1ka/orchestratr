@@ -16,7 +16,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Board", segment: "board", icon: SquareKanban, available: true },
   { label: "Timeline", segment: "timeline", icon: ChartGantt, available: true },
   { label: "Versions", segment: "versions", icon: Tag, available: true },
-  { label: "People", segment: "people", icon: Users, available: false },
+  { label: "People", segment: "people", icon: Users, available: true },
   { label: "Settings", segment: "settings", icon: Settings, available: true },
 ];
 
