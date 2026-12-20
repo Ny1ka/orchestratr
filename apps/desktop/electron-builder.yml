@@ -1,0 +1,33 @@
+appId: dev.orchestratr.desktop
+productName: Orchestratr
+copyright: Orchestratr
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/main.cjs
+  - package.json
+extraResources:
+  - from: build/orx/orx.mjs
+    to: orx/orx.mjs
+  - from: dist/app-config.json
+    to: app-config.json
+asar: true
+npmRebuild: false
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: true
+  perMachine: false
+linux:
+  category: Development
+  target: [AppImage]

@@ -57,6 +57,17 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
         </div>
       </section>
 
+      {view.phases.length === 0 ? (
+        <section className="orx-card flex items-center justify-between gap-3 px-4 py-3" aria-label="Phases">
+          <p className="caption m-0 text-muted">No phases yet. Phases give the project a shape, like Prototype, Core and Launch.</p>
+          {view.canInvite ? (
+            <Link href={`${basePath}/settings`} className="orx-btn">
+              Add phases
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
+
       {view.phases.length > 0 ? (
         <section aria-label="Phases" className="grid gap-4" style={{ gridTemplateColumns: `repeat(${Math.min(view.phases.length, 6)}, minmax(0, 1fr))` }}>
           {view.phases.map((phase) => (
@@ -110,12 +121,10 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
         <section aria-labelledby="activity-heading">
           <div className="orx-column__head mb-2">
             <span id="activity-heading">Recent activity</span>
-            <span aria-disabled="true" title="The timeline arrives with releases">
-              View timeline
-            </span>
+            <Link href={`${basePath}/timeline`}>View timeline</Link>
           </div>
           <div className="orx-card px-4 py-1">
-            <ActivityFeed items={view.activity} />
+            <ActivityFeed items={view.activity} emptyText="Nothing has happened yet. Claims, merges and releases show up here as they happen." />
           </div>
         </section>
       </div>

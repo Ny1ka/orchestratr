@@ -1,0 +1,178 @@
+import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions } from "electron";
+import { execFile } from "node:child_process";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { isExternalSafe, isInAppUrl, parseAppConfig, type AppConfig } from "./app-config";
+import { isOwnShim, planOrxInstall, PROFILE_LINE, profileFile } from "./orx-install";
+
+const DARK_BACKGROUND = "#0b0b0d";
+
+function loadConfig(): AppConfig {
+  const path = app.isPackaged ? join(process.resourcesPath, "app-config.json") : join(__dirname, "app-config.json");
+  return parseAppConfig(JSON.parse(readFileSync(path, "utf8")));
+}
+
+function orxScriptPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, "orx", "orx.mjs") : join(__dirname, "..", "build", "orx", "orx.mjs");
+}
+
+function openExternal(url: string): void {
+  if (isExternalSafe(url)) void shell.openExternal(url);
+}
+
+function createWindow(config: AppConfig): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 1360,
+    height: 880,
+    minWidth: 960,
+    minHeight: 640,
+    backgroundColor: DARK_BACKGROUND,
+    title: "Orchestratr",
+    show: false,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  });
+  window.once("ready-to-show", () => window.show());
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    openExternal(url);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event, url) => {
+    if (isInAppUrl(url, config)) return;
+    event.preventDefault();
+    openExternal(url);
+  });
+  window.webContents.on("did-fail-load", (_event, code, description, url) => {
+    if (code === -3) return;
+    void dialog.showMessageBox(window, {
+      type: "warning",
+      message: "Orchestratr can't reach the dashboard",
+      detail: `${description} (${url}). Check your connection; the app retries when you press Retry.`,
+      buttons: ["Retry", "Close"],
+    }).then(({ response }) => (response === 0 ? window.loadURL(config.dashboardUrl) : undefined));
+  });
+  void window.loadURL(config.dashboardUrl);
+  return window;
+}
+
+function addToWindowsUserPath(binDir: string): Promise<void> {
+  // Reads and writes the user's PATH through .NET, which (unlike setx) never truncates it.
+  const script = `$p=[Environment]::GetEnvironmentVariable('Path','User'); if (-not (($p -split ';') -contains $env:ORX_BIN)) { [Environment]::SetEnvironmentVariable('Path', ($(if ($p) { $p.TrimEnd(';') + ';' } else { '' }) + $env:ORX_BIN), 'User') }`;
+  return new Promise((resolve, reject) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, ORX_BIN: binDir }, windowsHide: true }, (error) =>
+      error ? reject(error) : resolve(),
+    );
+  });
+}
+
+/** Puts an `orx` command on this machine that runs the copy bundled in the app. Asks before touching PATH. */
+async function installOrxCommand(config: AppConfig, window: BrowserWindow | null, { quietIfCurrent }: { quietIfCurrent: boolean }): Promise<void> {
+  const plan = planOrxInstall({
+    platform: process.platform,
+    home: homedir(),
+    localAppData: process.env.LOCALAPPDATA,
+    executable: process.execPath,
+    orxScript: orxScriptPath(),
+    supabaseUrl: config.supabaseUrl,
+    supabasePublishableKey: config.supabasePublishableKey,
+    pathVariable: process.env.PATH,
+  });
+  const existing = existsSync(plan.shimPath) ? readFileSync(plan.shimPath, "utf8") : null;
+  if (existing !== null && !isOwnShim(existing)) {
+    await dialog.showMessageBox({ type: "info", message: "You already have an orx command", detail: `${plan.shimPath} wasn't installed by this app, so it was left alone.` });
+    return;
+  }
+  const current = existing === plan.shim;
+  if (!current) {
+    mkdirSync(plan.binDir, { recursive: true });
+    writeFileSync(plan.shimPath, plan.shim, { mode: 0o755 });
+    if (process.platform !== "win32") chmodSync(plan.shimPath, 0o755);
+  }
+
+  let pathNote = "";
+  if (!plan.onPath) {
+    const profile = process.platform === "win32" ? "your user PATH" : profileFile(process.platform, homedir());
+    const alreadyInProfile = process.platform !== "win32" && existsSync(profile) && readFileSync(profile, "utf8").includes(PROFILE_LINE);
+    const declinedFile = join(app.getPath("userData"), "orx-path-declined");
+    if (!alreadyInProfile && quietIfCurrent && existsSync(declinedFile)) {
+      pathNote = ` Add ${plan.binDir} to your PATH to use it.`;
+    } else if (!alreadyInProfile) {
+      const options = { type: "question" as const, buttons: ["Add it", "Not now"], defaultId: 0, cancelId: 1, message: `Add ${plan.binDir} to ${profile}?`, detail: "New terminals, Claude Code and Codex then find the orx command." };
+      const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+      if (response === 0) {
+        if (process.platform === "win32") await addToWindowsUserPath(plan.binDir);
+        else appendFileSync(profile, `\n${PROFILE_LINE}\n`);
+        pathNote = " Open a new terminal to use it.";
+      } else {
+        writeFileSync(declinedFile, new Date().toISOString());
+        pathNote = ` Add ${plan.binDir} to your PATH to use it.`;
+      }
+    } else {
+      pathNote = " Open a new terminal to use it.";
+    }
+  }
+
+  if (current && quietIfCurrent && plan.onPath) return;
+  if (!current || !quietIfCurrent) {
+    const message = { type: "info" as const, message: current ? "The orx command is up to date" : "The orx command is installed", detail: `${plan.shimPath}.${pathNote} In a repo, run \`orx login\`, then \`orx init\`.` };
+    if (window) await dialog.showMessageBox(window, message);
+    else await dialog.showMessageBox(message);
+  }
+}
+
+function buildMenu(config: AppConfig, getWindow: () => BrowserWindow | null): void {
+  const template: MenuItemConstructorOptions[] = [
+    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    {
+      label: "File",
+      submenu: [
+        { label: "Install the orx command…", click: () => void installOrxCommand(config, getWindow(), { quietIfCurrent: false }) },
+        { label: "Open in browser", click: () => openExternal(getWindow()?.webContents.getURL() || config.dashboardUrl) },
+        { type: "separator" },
+        process.platform === "darwin" ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    { role: "editMenu" },
+    { role: "viewMenu" },
+    { role: "windowMenu" },
+    { role: "help", submenu: [{ label: "How Orchestratr works", click: () => openExternal("https://github.com/Ny1ka/orchestratr#readme") }] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  let mainWindow: BrowserWindow | null = null;
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(async () => {
+    let config: AppConfig;
+    try {
+      config = loadConfig();
+    } catch (error) {
+      dialog.showErrorBox("Orchestratr isn't configured", `${(error as Error).message} Whoever built this app needs to set the dashboard and Supabase URLs.`);
+      app.quit();
+      return;
+    }
+    buildMenu(config, () => mainWindow);
+    mainWindow = createWindow(config);
+    mainWindow.on("closed", () => {
+      mainWindow = null;
+    });
+    app.on("activate", () => {
+      if (!mainWindow) mainWindow = createWindow(config);
+    });
+    await installOrxCommand(config, mainWindow, { quietIfCurrent: true }).catch((error: unknown) =>
+      dialog.showErrorBox("Couldn't install the orx command", (error as Error).message),
+    );
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@orchestratr/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Orchestratr for your desktop: the dashboard in its own window, and the orx command for your agents.",
+  "author": "Orchestratr",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs && electron .",
+    "dist": "node build.mjs --release && electron-builder --publish never",
+    "dist:mac": "node build.mjs --release && electron-builder --mac --publish never",
+    "dist:win": "node build.mjs --release && electron-builder --win --publish never",
+    "dist:linux": "node build.mjs --release && electron-builder --linux --publish never",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "orchestratr": "workspace:*",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

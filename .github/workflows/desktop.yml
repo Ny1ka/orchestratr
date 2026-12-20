@@ -1,0 +1,51 @@
+# Builds the Orchestratr desktop app for macOS, Windows and Linux.
+# Run it from the Actions tab, or push a tag like desktop-v0.1.0. Set these repository variables first
+# (Settings > Secrets and variables > Actions > Variables): ORX_DASHBOARD_URL, ORX_SUPABASE_URL,
+# ORX_SUPABASE_PUBLISHABLE_KEY. They are public values; the app points at them.
+name: Desktop app
+on:
+  workflow_dispatch:
+  push:
+    tags: ["desktop-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: dist:mac
+            files: |
+              apps/desktop/release/*.dmg
+              apps/desktop/release/*.zip
+          - os: windows-latest
+            target: dist:win
+            files: apps/desktop/release/*.exe
+          - os: ubuntu-latest
+            target: dist:linux
+            files: apps/desktop/release/*.AppImage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter orchestratr build
+      - run: pnpm --filter @orchestratr/desktop ${{ matrix.target }}
+        env:
+          ORX_DASHBOARD_URL: ${{ vars.ORX_DASHBOARD_URL }}
+          ORX_SUPABASE_URL: ${{ vars.ORX_SUPABASE_URL }}
+          ORX_SUPABASE_PUBLISHABLE_KEY: ${{ vars.ORX_SUPABASE_PUBLISHABLE_KEY }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orchestratr-${{ matrix.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
