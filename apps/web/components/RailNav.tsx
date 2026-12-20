@@ -13,16 +13,16 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Home", segment: "", icon: House, available: true },
-  { label: "Board", segment: "board", icon: SquareKanban, available: false },
+  { label: "Board", segment: "board", icon: SquareKanban, available: true },
   { label: "Timeline", segment: "timeline", icon: ChartGantt, available: false },
   { label: "Versions", segment: "versions", icon: Tag, available: false },
   { label: "People", segment: "people", icon: Users, available: false },
   { label: "Settings", segment: "settings", icon: Settings, available: true },
 ];
 
-export function RailNav({ slug }: { slug: string }) {
+export function RailNav({ basePath }: { basePath: string }) {
   const pathname = usePathname();
-  const base = `/p/${slug}`;
+  const base = basePath;
 
   return (
     <nav aria-label="Project" className="flex flex-col gap-1">

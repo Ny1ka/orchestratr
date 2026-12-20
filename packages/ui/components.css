@@ -103,3 +103,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
 }
+.orx-activity .dot--danger { background: var(--danger); }
+.orx-task__title--clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.orx-task--moving { border-color: var(--progress-fill); border-style: dashed; }
+.orx-task__meta .mono-meta { color: var(--text-muted); }

@@ -5,6 +5,7 @@ import { supabasePublicEnv } from "@/lib/env";
 const PUBLIC_PATH_PREFIXES = ["/login", "/auth/", "/join/"];
 
 function isPublicPath(pathname: string): boolean {
+  if (process.env.NODE_ENV === "development" && pathname.startsWith("/dev/")) return true;
   return PUBLIC_PATH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
 }
 

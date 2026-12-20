@@ -96,3 +96,20 @@ a { color: inherit; }
 .project-switcher > summary { list-style: none; cursor: pointer; }
 .project-switcher > summary::-webkit-details-marker { display: none; }
 .project-switcher__menu { position: absolute; z-index: 10; top: calc(100% + var(--space-1)); left: 0; right: 0; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1); background: var(--surface-raised); box-shadow: var(--shadow-overlay); border-radius: var(--radius-md); }
+.no-underline { text-decoration: none; color: inherit; }
+
+/* Board */
+.board-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 272px)); gap: var(--space-4); align-items: start; }
+.board-drop { min-height: calc(var(--space-8) * 4); border-radius: var(--radius-md); transition: background 120ms ease-out; }
+.board-drop--over { background: var(--surface); }
+.board-drop .orx-column { width: auto; }
+.board-card { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--radius-md); }
+.board-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.board-filter--active { color: var(--text); background: var(--surface-raised); }
+.area-toggle { cursor: pointer; }
+.area-toggle--on { color: var(--text); border-color: var(--border-strong); background: var(--surface-raised); }
+
+/* Drawer: a dialog pinned to the right edge */
+.task-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(var(--container-form, 440px), 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: var(--radius-lg) 0 0 var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-overlay); }
+.task-drawer::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.task-drawer__description { height: auto; padding-top: var(--space-2); padding-bottom: var(--space-2); resize: vertical; }

@@ -1,4 +1,4 @@
-import type { AgentKind, MemberRole, PhaseStatus, TaskStatus } from "@orchestratr/core";
+import type { AgentKind, MemberRole, PhaseStatus, SyncResult, TaskStatus } from "@orchestratr/core";
 
 export interface ProjectRow {
   id: string;
@@ -32,15 +32,55 @@ export interface PhaseRow {
   status: PhaseStatus;
 }
 
-export interface TaskSummaryRow {
-  phase_id: string | null;
-  status: TaskStatus;
+export interface AreaRow {
+  id: string;
+  name: string;
+  globs: string[];
+  exclusive: boolean;
 }
 
-export interface ActiveClaimRow {
+export interface TaskRow {
+  id: string;
+  number: number;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  order: number;
+  phase_id: string | null;
+  area_ids: string[];
+  assignee_id: string | null;
+  updated_at: string;
+}
+
+export interface ClaimRow {
+  id: string;
+  task_id: string;
   user_id: string;
   agent: AgentKind;
+  branch: string;
+  started_at: string;
   last_heartbeat: string;
+}
+
+export interface SyncReportRow {
+  claim_id: string;
+  result: SyncResult;
+  details_json: { files?: string[] } & Record<string, unknown>;
+  created_at: string;
+}
+
+export interface MergeQueueRow {
+  claim_id: string;
+  position: number;
+  state: string;
+}
+
+export interface EventRow {
+  id: number;
+  type: string;
+  actor_id: string | null;
+  payload_json: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface InviteRow {
@@ -51,4 +91,17 @@ export interface InviteRow {
   uses: number;
   revoked_at: string | null;
   created_at: string;
+}
+
+/** Everything the project views are built from. Loaded from Supabase, or from fixtures in dev preview. */
+export interface ProjectSnapshot {
+  project: ProjectRow;
+  members: MemberRow[];
+  phases: PhaseRow[];
+  areas: AreaRow[];
+  tasks: TaskRow[];
+  claims: ClaimRow[];
+  syncReports: SyncReportRow[];
+  mergeQueue: MergeQueueRow[];
+  events: EventRow[];
 }
