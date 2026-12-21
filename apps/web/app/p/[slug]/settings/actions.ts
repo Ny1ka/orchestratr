@@ -4,9 +4,8 @@ import { revalidatePath } from "next/cache";
 import {
   generateInviteToken,
   hashInviteToken,
-  INVITE_EXPIRY_CHOICES_DAYS,
   inviteAppLink,
-  inviteExpiryDate,
+  inviteExpiresAt,
   inviteMessage,
 } from "@orchestratr/core";
 import { getCurrentUser } from "@/lib/data";
@@ -34,11 +33,11 @@ export async function createInvite(projectId: string, slug: string, projectName:
   if (!user) return { invite: null, error: "Sign in again to create invites." };
 
   const role = formData.get("role") === "viewer" ? "viewer" : "builder";
-  const expiresInDays = Number(formData.get("expires"));
+  const expiresAt = inviteExpiresAt(String(formData.get("expires") ?? ""));
   const maxUsesRaw = String(formData.get("max_uses") ?? "").trim();
   const maxUses = maxUsesRaw === "" ? null : Number(maxUsesRaw);
 
-  if (!(INVITE_EXPIRY_CHOICES_DAYS as readonly number[]).includes(expiresInDays)) return { invite: null, error: "Pick an expiry." };
+  if (!expiresAt) return { invite: null, error: "Pick an expiry." };
   if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > MAX_USES_LIMIT)) {
     return { invite: null, error: `Max uses must be between 1 and ${MAX_USES_LIMIT}, or blank for no limit.` };
   }
@@ -49,7 +48,7 @@ export async function createInvite(projectId: string, slug: string, projectName:
     project_id: projectId,
     token_hash: await hashInviteToken(token),
     role,
-    expires_at: inviteExpiryDate(expiresInDays).toISOString(),
+    expires_at: expiresAt,
     max_uses: maxUses,
     created_by: user.id,
   });
@@ -60,6 +59,15 @@ export async function createInvite(projectId: string, slug: string, projectName:
     invite: { link: inviteAppLink(token), code: token, message: inviteMessage({ projectName, token, downloadUrl: desktopDownloadUrl() }) },
     error: null,
   };
+}
+
+/** Gives an invite more time (or no expiry), bringing an expired one back. Owners only (row-level security). */
+export async function extendInvite(inviteId: string, slug: string, formData: FormData): Promise<void> {
+  const expiresAt = inviteExpiresAt(String(formData.get("expires") ?? ""));
+  if (!expiresAt) return;
+  const supabase = await createClient();
+  await supabase.from("invites").update({ expires_at: expiresAt }).eq("id", inviteId).is("revoked_at", null);
+  revalidatePath(`/p/${slug}/settings`);
 }
 
 export async function revokeInvite(inviteId: string, slug: string): Promise<void> {

@@ -37,7 +37,7 @@ describe("parseSpec", () => {
     expect(plan.phases[1]!.tasks[1]!.description).toBe("- Countdown before teleport");
   });
 
-  it("turns checklists into a phase named after their section, and ignores code blocks and tables", () => {
+  it("turns checklists into a phase named after their section, and ignores code blocks", () => {
     const plan = parseSpec(`## Launch checklist
 - [ ] Store page
 - [x] Icon
@@ -45,10 +45,6 @@ describe("parseSpec", () => {
 \`\`\`md
 - [ ] not a task
 \`\`\`
-
-| a | b |
-|---|---|
-| - [ ] nor this | x |
 `);
     expect(titles(plan)).toEqual([["Launch checklist", ["ready: Store page", "done: Icon"]]]);
   });
@@ -82,6 +78,98 @@ Some prose.
   it("doesn't mistake a plural like Phases for a phase", () => {
     const plan = parseSpec("## Features\n- **Phases:** a row of cards, each with a bar\n- **Board:** columns\n");
     expect(plan.phases.map((phase) => phase.name)).toEqual(["Features"]);
+  });
+});
+
+describe("parseSpec on a design spec with a roadmap table and topic sections", () => {
+  // Shaped like a real game design spec: a stage table for the roadmap, then sections by topic, a catalog table,
+  // rules mixed into the lists, a concrete first sprint and a list of open decisions.
+  const spec = `# Skyrun — Design Spec
+
+> **Agent instructions:** follow the rules below.
+
+## 1. Vision
+- Fast, readable racing
+- Expressive cars
+
+## 2. Roadmap
+
+| Stage | Build | Done when |
+| --- | --- | --- |
+| 0. Driving lab | One test track, camera, car handling | Driving feels good on a test track |
+| 1. Race slice | Two cars, lap timer, results screen | Two players finish a race |
+| 2. Garage and shop | Coins, garage UI, paint shop | Purchases save exactly once |
+
+## 3. Driving
+- Steering responds instantly, with a drift when the brake is released
+- Never let the car clip through walls
+- **Boost:** short burst with a visible cooldown
+
+### Camera
+The camera follows the car from behind and pulls back at speed, so the track ahead stays visible on a phone.
+
+## 4. Cars
+
+| Class | Car | Handling |
+| --- | --- | --- |
+| Street | Comet | Grippy |
+| Street | Viper | Loose |
+| Rally | Mule | Heavy |
+
+## 5. Economy
+- Earn coins from each race
+- The paint shop sells colors for coins
+
+**Working rules:**
+- Keep commits small
+
+## 6. First sprint: checklist
+1. Build the test track and car handling
+2. Add Comet and Viper with a lap timer
+
+**Open decisions:** coin payout per race; paint shop prices. Assign an owner to each before launch.
+`;
+  const plan = parseSpec(spec);
+  const phase = (name: string) => plan.phases.find((candidate) => candidate.name === name)!.tasks.map((task) => task.title);
+  const all = plan.phases.flatMap((candidate) => candidate.tasks.map((task) => task.title));
+
+  it("takes the phases from the roadmap table, not from a heading that happens to say sprint", () => {
+    expect(plan.phases.map((candidate) => candidate.name)).toEqual(["Stage 0: Driving lab", "Stage 1: Race slice", "Stage 2: Garage and shop"]);
+  });
+
+  it("places each topic's work in the phase it belongs to, and ends each phase with its gate", () => {
+    expect(phase("Stage 0: Driving lab")).toEqual(
+      expect.arrayContaining(["Steering responds instantly, with a drift when the brake is released", "Boost: short burst with a visible cooldown", "Camera", "Build the test track and car handling"]),
+    );
+    expect(phase("Stage 0: Driving lab").at(-1)).toBe("Done when: Driving feels good on a test track");
+    expect(phase("Stage 2: Garage and shop")).toEqual(expect.arrayContaining(["Earn coins from each race", "The paint shop sells colors for coins", "Decide: paint shop prices"]));
+  });
+
+  it("puts catalog rows where the plan names them, and keeps the roadmap's own items only when nothing details them", () => {
+    expect(phase("Stage 1: Race slice")).toEqual(expect.arrayContaining(["Car: Comet", "Car: Viper", "Add Comet and Viper with a lap timer", "Results screen"]));
+    // "One test track", "Camera" and "Car handling" are detailed elsewhere in Stage 0; "Lap timer" by the sprint.
+    expect(all).not.toEqual(expect.arrayContaining(["One test track"]));
+    expect(all).not.toContain("Lap timer");
+  });
+
+  it("leaves out the vision, rules and agent notes, and keeps the prose of a subsection as its description", () => {
+    for (const notWork of ["Fast, readable racing", "Never let the car clip through walls", "Keep commits small", "Agent instructions"]) expect(all.join("|")).not.toContain(notWork);
+    const camera = plan.phases[0]!.tasks.find((task) => task.title === "Camera")!;
+    expect(camera.description).toContain("pulls back at speed");
+  });
+
+  it("splits open decisions into one task each, without the advice after them", () => {
+    expect(all.filter((title) => title.startsWith("Decide:"))).toEqual(["Decide: coin payout per race", "Decide: paint shop prices"]);
+  });
+
+  it("doesn't take a sentence starting with a version for a phase", () => {
+    const sentence = parseSpec("## M1 Lobby\n- Queue\n\n## M2 Shop\n- Coins\n\n**v1 is done when this scenario passes end to end** with two people:\n- Both join\n");
+    expect(sentence.phases.map((candidate) => candidate.name)).toEqual(["M1 Lobby", "M2 Shop"]);
+  });
+
+  it("reads a numbered bold label by its name", () => {
+    const labelled = parseSpec("## Agent integration\n**1. CLI (`orx`)**, a single binary. Commands:\n- `orx claim`\n");
+    expect(labelled.phases[0]!.tasks.map((task) => task.title)).toContain("CLI (`orx`)");
   });
 });
 

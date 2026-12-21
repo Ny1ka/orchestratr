@@ -133,6 +133,40 @@ describe("get_invite_preview", () => {
   });
 });
 
+describe("invites that never expire, and extending invites", () => {
+  let projectId: string;
+
+  beforeEach(async () => {
+    projectId = (await createProjectAs(ALICE, "forever-game")).rows[0]!.id;
+    await db.query(`insert into public.memberships (project_id, user_id, role) values ($1, $2, 'builder')`, [projectId, CAROL]);
+  });
+
+  const preview = async (token: string) =>
+    (await asUser(db, null, () => db.query<Record<string, unknown>>(`select * from public.get_invite_preview($1)`, [token]))).rows[0]!;
+
+  it("lets an owner make an invite that never expires, and someone can join with it", async () => {
+    const hash = (await db.query<{ hash: string }>(`select public.hash_invite_token('forever') as hash`)).rows[0]!.hash;
+    await asUser(db, ALICE, () =>
+      db.query(`insert into public.invites (project_id, token_hash, role, expires_at, created_by) values ($1, $2, 'builder', 'infinity', $3)`, [projectId, hash, ALICE]),
+    );
+    expect(await preview("forever")).toMatchObject({ is_valid: true, reason: null });
+    const joined = await asUser(db, BOB, () => db.query<{ slug: string }>(`select public.accept_invite('forever') as slug`));
+    expect(joined.rows[0]!.slug).toBe("forever-game");
+    const stored = await db.query<{ expires_at: string }>(`select expires_at::text from public.invites where token_hash = public.hash_invite_token('forever')`);
+    expect(stored.rows[0]!.expires_at).toBe("infinity");
+  });
+
+  it("lets an owner extend an expired invite or make it never expire, and nobody else", async () => {
+    await addInvite(projectId, "old", { expiresIn: "-1 minute" });
+    expect(await preview("old")).toMatchObject({ is_valid: false, reason: "expired" });
+    // A builder can't change invites (row-level security hides them, so nothing is updated).
+    await asUser(db, CAROL, () => db.query(`update public.invites set expires_at = 'infinity' where project_id = $1`, [projectId]));
+    expect(await preview("old")).toMatchObject({ is_valid: false, reason: "expired" });
+    await asUser(db, ALICE, () => db.query(`update public.invites set expires_at = 'infinity' where project_id = $1`, [projectId]));
+    expect(await preview("old")).toMatchObject({ is_valid: true, reason: null });
+  });
+});
+
 describe("accept_invite", () => {
   let projectId: string;
 

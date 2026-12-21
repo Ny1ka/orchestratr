@@ -302,3 +302,15 @@ a { color: inherit; }
 .spec-import__result { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--signal-soft); }
 .spec-import__paste { width: 100%; min-height: 160px; resize: vertical; font: 400 13px/20px var(--font-mono); }
 .setup-command--prose code { overflow-x: visible; white-space: normal; padding: var(--space-1) 0; }
+
+/* Comparing the spec with the code */
+.spec-compare { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+.spec-compare__folder { flex: 1; min-width: 240px; font: 400 13px/20px var(--font-mono); }
+.spec-compare__agent { width: auto; padding-block: 2px; }
+.spec-compare__running { display: flex; align-items: center; gap: var(--space-3); }
+.spec-compare__pulse { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--progress-fill); animation: spec-compare-pulse 1.4s ease-in-out infinite; }
+@keyframes spec-compare-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .spec-compare__pulse { animation: none; } }
+.spec-compare__summary { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--signal-soft); }
+.spec-import__evidence { display: block; overflow: hidden; color: var(--text-muted); font: 400 11px/16px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.invite-extend { width: auto; padding-block: 2px; }

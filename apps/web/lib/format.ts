@@ -11,6 +11,7 @@ export function isPastCalendarDate(isoDate: string, now: Date = new Date()): boo
 }
 
 export function formatRelativeExpiry(isoTimestamp: string, now: Date = new Date()): string {
+  if (/^\+?infinity$/i.test(isoTimestamp.trim())) return "Never expires";
   const msLeft = new Date(isoTimestamp).getTime() - now.getTime();
   if (msLeft <= 0) return "Expired";
   const hours = Math.round(msLeft / (60 * 60 * 1000));

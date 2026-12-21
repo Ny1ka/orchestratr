@@ -182,3 +182,22 @@ Projects are built to a written spec (a master prompt, PRD or roadmap), so typin
 - **Comparing the spec with the code is Claude Code's job,** through two MCP tools: `get_spec` (the stored spec plus every task's status) and `import_plan` (the same plan shape, through the same database function). Rejected for now: calling a model from the backend, which would need an API key and a bill, and would see only the spec, not the code.
 - **The setup guide asks people to look, not to fill.** Required steps are now: connect the repository, open the board (with the spec import on that step), and open the invites (owners). Inviting someone, adding a task and claiming one are no longer required, since a project can be one person. `setup_marks` records that a person opened the board or saw the invites section (the latter when it scrolls into view). Connecting Claude Code is an optional step that explains how; it turns green once this computer's agents are signed in or after a claim.
 
+
+## Reading any spec, comparing it with the code, and invites that never expire (Dec 20)
+
+A real game-design spec (17 numbered sections, a stage table, catalog tables, open decisions) came out as 7 tasks: one heading, "16. First playable sprint", contained the word "sprint", so it was read as the only phase and every other section was dropped; tables were ignored. The reader was rewritten, and the import gained a comparison with the code.
+
+**The quick reading (`parseSpec`, no model).**
+
+- **Roadmap first, by strength:** phase or milestone headings (only short ones that start with the word, so "v1 is done when…" isn't a phase); else a table whose first column is Stage/Phase/Milestone, where the work column seeds tasks and a "done when" column becomes a "Done when: …" task; else bold "Milestone N:" labels; else each top-level section.
+- **Work anywhere.** List items (with sub-bullets as the description), table rows, bold-label paragraphs, prose-only subsections and "Open decisions" (split into "Decide: …" tasks). Tables are read by their header: catalog tables group by a repeated first column ("Car: Comet"), test tables become "Test: …", comparison and owner tables are skipped.
+- **Not work:** vision, pillars, rules and principles sections; "never/don't/avoid" items; lists under a bold "rules" line; quotes; goals and notes.
+- **Placement** is word overlap with each phase (weighted so rare words count, with a small stemmer), leaning on the section's average, then smoothed so a section's tasks stay together unless one fits another phase three times better. Decisions are placed on their own. A catalog row goes to the phase whose tasks name it. A roadmap seed is dropped when detailed tasks in its phase already cover it.
+- **Rejected: a model for the first reading.** The preview must be instant, free and the same every time; the model's job is the part that needs the code.
+
+**Comparing with the code (`spec-analysis.ts`, `spec-analysis-runner.ts`).** A spec can't say what's built. The desktop app runs the person's own Claude Code (`claude -p` with a JSON schema, `--tools Read,Glob,Grep,Bash`, only `git log/ls-files/show/status` allowed, `dontAsk`, no MCP servers) or Codex (`codex exec -s read-only --output-schema`) in the project folder. The spec, the board and the quick reading go in on stdin; out comes every phase and task with a status and evidence (file paths), shown in the preview before anything is imported. The plan stays on the server and is imported with the job's spec, so the page can't swap it. Jobs belong to the person who started them, stop after 20 minutes, and only owners and builders can run them.
+
+- **The folder** is found by matching the repository's git remote (scanning the home folder's likely roots) and remembered in `~/.orchestratr/project-folders.json`; a chosen folder must be a git checkout of the same repository.
+- **Rejected: hosted analysis.** It would need the code on our side and our own model bill. **Kept: the copy prompt** for people without an agent or outside the desktop app.
+
+**Invites that never expire.** "Never" is stored as Postgres `infinity` in `invites.expires_at`, so the column stays not-null and every existing `expires_at > now()` check already treats it as open; no migration. Owners can extend an invite (7 or 30 days from now, or never), which also reopens an expired one; row-level security keeps this to owners, as with creating and revoking. Expiry only ever applied to the link: memberships don't expire.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { INVITE_EXPIRY_CHOICES_DAYS } from "@orchestratr/core";
+import { INVITE_EXPIRY_CHOICES, INVITE_EXPIRY_LABELS } from "@orchestratr/core";
 import { Button } from "@orchestratr/ui";
 import { CopyButton } from "@/components/CopyButton";
 import { createInvite, type CreateInviteState } from "./actions";
@@ -25,9 +25,9 @@ export function InviteForm({ projectId, slug, projectName }: { projectId: string
         <label className="flex flex-col gap-2">
           <span className="label">Expires</span>
           <select name="expires" className="input" defaultValue="7">
-            {INVITE_EXPIRY_CHOICES_DAYS.map((days) => (
-              <option key={days} value={days}>
-                {days === 1 ? "In 1 day" : `In ${days} days`}
+            {INVITE_EXPIRY_CHOICES.map((choice) => (
+              <option key={choice} value={choice}>
+                {INVITE_EXPIRY_LABELS[choice]}
               </option>
             ))}
           </select>

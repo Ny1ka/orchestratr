@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { leaveBlocker, MEMBER_ROLE_LABELS } from "@orchestratr/core";
+import { INVITE_EXPIRY_CHOICES, INVITE_EXPIRY_LABELS, inviteNeverExpires, leaveBlocker, MEMBER_ROLE_LABELS } from "@orchestratr/core";
 import { AreaEditor } from "@/components/settings/AreaEditor";
 import { DeleteProjectSection } from "@/components/settings/DeleteProjectSection";
 import { LeaveProjectButton } from "@/components/settings/LeaveProjectButton";
@@ -11,7 +11,7 @@ import { SeenMarker } from "@/components/setup/SeenMarker";
 import { SpecImport } from "@/components/spec/SpecImport";
 import { getInvites, getMyRole, getMySetupMarks, getProjectSnapshot, getSpecState, requireUser } from "@/lib/data";
 import { formatRelativeExpiry } from "@/lib/format";
-import { revokeInvite } from "./actions";
+import { extendInvite, revokeInvite } from "./actions";
 import { addArea, addAsset, deleteArea, updateArea } from "./area-actions";
 import { addPhase, deletePhase, reorderPhases, updatePhase } from "./phase-actions";
 import { InviteForm } from "./InviteForm";
@@ -119,13 +119,16 @@ export default async function SettingsPage({
             <h2 id="invites-heading" className="label m-0">
               Invites
             </h2>
-            <p className="caption m-0 text-muted">Anyone with an invite can join with its role until it expires or runs out of uses.</p>
+            <p className="caption m-0 text-muted">
+              Anyone with an invite can join with its role until it expires or runs out of uses. Expiry is only for the link: people who join stay until they leave
+              or are removed. Extend an invite (or make it never expire) any time.
+            </p>
           </div>
           <InviteForm projectId={project.id} slug={project.slug} projectName={project.name} />
           {invites.length > 0 ? (
             <ul className="orx-card m-0 list-none px-4 py-0">
               {invites.map((invite) => {
-                const expired = new Date(invite.expires_at) <= now;
+                const expired = !inviteNeverExpires(invite.expires_at) && new Date(invite.expires_at) <= now;
                 const usedUp = invite.max_uses !== null && invite.uses >= invite.max_uses;
                 const status = invite.revoked_at ? "Revoked" : expired ? "Expired" : usedUp ? "Used up" : formatRelativeExpiry(invite.expires_at, now);
                 const active = !invite.revoked_at && !expired && !usedUp;
@@ -138,6 +141,23 @@ export default async function SettingsPage({
                     </span>
                     <span className="flex-1" />
                     <span className={active ? "orx-pill orx-pill--sync" : "orx-pill orx-pill--neutral"}>{status}</span>
+                    {!invite.revoked_at && !usedUp && !inviteNeverExpires(invite.expires_at) ? (
+                      <form action={extendInvite.bind(null, invite.id, project.slug)} className="flex items-center gap-2">
+                        <label className="sr-only" htmlFor={`extend-${invite.id}`}>
+                          New expiry
+                        </label>
+                        <select id={`extend-${invite.id}`} name="expires" className="input invite-extend" defaultValue="never">
+                          {INVITE_EXPIRY_CHOICES.filter((choice) => choice !== "1").map((choice) => (
+                            <option key={choice} value={choice}>
+                              {choice === "never" ? "Never expire" : `${INVITE_EXPIRY_LABELS[choice].replace("In ", "")} from now`}
+                            </option>
+                          ))}
+                        </select>
+                        <button type="submit" className="orx-btn orx-btn--ghost">
+                          {expired ? "Reopen" : "Extend"}
+                        </button>
+                      </form>
+                    ) : null}
                     {active ? (
                       <form action={revokeInvite.bind(null, invite.id, project.slug)}>
                         <button type="submit" className="orx-btn orx-btn--ghost">

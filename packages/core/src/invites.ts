@@ -40,6 +40,27 @@ export function inviteExpiryDate(expiresInDays: number, from: Date = new Date())
   return new Date(from.getTime() + expiresInDays * 24 * 60 * 60 * 1000);
 }
 
+/**
+ * How long an invite link works: a number of days, or never expiring. The link only; people who join stay members
+ * until they leave or are removed. "Never" is stored as Postgres's `infinity`, which every `expires_at > now()` check
+ * already treats as not expired.
+ */
+export const INVITE_EXPIRY_CHOICES = ["1", "7", "30", "never"] as const;
+export type InviteExpiryChoice = (typeof INVITE_EXPIRY_CHOICES)[number];
+export const INVITE_NEVER_EXPIRES = "infinity";
+
+export const INVITE_EXPIRY_LABELS: Record<InviteExpiryChoice, string> = { "1": "In 1 day", "7": "In 7 days", "30": "In 30 days", never: "Never" };
+
+/** The `expires_at` to store for a choice, or null for something that isn't one. */
+export function inviteExpiresAt(choice: string, from: Date = new Date()): string | null {
+  if (!(INVITE_EXPIRY_CHOICES as readonly string[]).includes(choice)) return null;
+  return choice === "never" ? INVITE_NEVER_EXPIRES : inviteExpiryDate(Number(choice), from).toISOString();
+}
+
+export function inviteNeverExpires(expiresAt: string): boolean {
+  return /^\+?infinity$/i.test(expiresAt.trim());
+}
+
 export function invitePath(token: string): string {
   return `/join/${token}`;
 }

@@ -25,3 +25,4 @@ export * from "./github-app-auth";
 export * from "./orx-session";
 export * from "./deletion";
 export * from "./spec";
+export * from "./spec-analysis";

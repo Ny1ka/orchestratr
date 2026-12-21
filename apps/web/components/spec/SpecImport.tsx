@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { FileText, Upload } from "lucide-react";
 import { type BoardForImport, parseSpec, previewImport, SPEC_MAX_BYTES, type SpecPlan, TASK_STATUS_LABELS } from "@orchestratr/core";
-import { Command } from "@/components/setup/Command";
-import { COMPARE_PROMPT } from "@/lib/agent-prompts";
+import { CodeComparison } from "@/components/spec/CodeComparison";
+import { type AnalysisStatus, importSpecAnalysis } from "@/lib/analysis-actions";
 import type { ImportedSpec } from "@/lib/types";
 import { findSpecFiles, importSpec, readSpecFile, type SpecFile, type SpecImportResult } from "@/lib/spec-actions";
 
@@ -24,8 +24,20 @@ interface Loaded {
   source: "repo" | "upload";
   path: string | null;
   content: string;
+  /** The quick reading, done here from the Markdown alone. */
   plan: SpecPlan;
 }
+
+/** A coding agent's reading, compared with the code. */
+interface Compared {
+  jobId: string;
+  plan: SpecPlan;
+  summary: string;
+  done: number;
+  inProgress: number;
+}
+
+const EVIDENCE = /\n*Evidence: (.+)$/;
 
 function kb(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024)} KB`;
@@ -53,6 +65,7 @@ export function SpecImport({ projectId, slug, basePath, repo, canImport, spec, b
   const [pasted, setPasted] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Extract<SpecImportResult, { ok: true }> | null>(null);
+  const [compared, setCompared] = useState<Compared | null>(null);
   const [pending, startTransition] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -69,19 +82,24 @@ export function SpecImport({ projectId, slug, basePath, repo, canImport, spec, b
     };
   }, [projectId, repo, canImport]);
 
-  const preview = useMemo(() => (loaded ? previewImport(loaded.plan, board) : null), [loaded, board]);
-  const taskTotal = loaded ? loaded.plan.phases.reduce((sum, phase) => sum + phase.tasks.length, 0) : 0;
+  const shown = compared?.plan ?? loaded?.plan ?? null;
+  const preview = useMemo(() => (shown ? previewImport(shown, board) : null), [shown, board]);
+  const taskTotal = shown ? shown.phases.reduce((sum, phase) => sum + phase.tasks.length, 0) : 0;
+  const onCompared = useCallback((jobId: string, status: AnalysisStatus) => {
+    if (status.result) setCompared({ jobId, ...status.result });
+  }, []);
 
   function load(source: Loaded["source"], path: string | null, content: string) {
-    const plan = parseSpec(content);
     setResult(null);
-    if (plan.phases.every((phase) => phase.tasks.length === 0)) {
-      setLoaded(null);
-      setError(`No phases or tasks were found in ${path ?? "that text"}. Claude Code can read it instead (below).`);
-      return;
-    }
+    setCompared(null);
     setError(null);
-    setLoaded({ source, path, content, plan });
+    // Even when the quick reading finds nothing, a coding agent can still read the spec (and the code).
+    setLoaded({ source, path, content, plan: parseSpec(content) });
+  }
+
+  function close() {
+    setLoaded(null);
+    setCompared(null);
   }
 
   function pickRepoFile(path: string) {
@@ -105,10 +123,12 @@ export function SpecImport({ projectId, slug, basePath, repo, canImport, spec, b
   function runImport() {
     if (!loaded) return;
     startTransition(async () => {
-      const outcome = await importSpec(projectId, slug, { source: loaded.source, path: loaded.path, content: loaded.content });
+      const outcome = compared
+        ? await importSpecAnalysis(compared.jobId, slug)
+        : await importSpec(projectId, slug, { source: loaded.source, path: loaded.path, content: loaded.content });
       if (outcome.ok) {
         setResult(outcome);
-        setLoaded(null);
+        close();
         setPasting(false);
         setPasted("");
       } else setError(outcome.error);
@@ -140,53 +160,77 @@ export function SpecImport({ projectId, slug, basePath, repo, canImport, spec, b
         </div>
       ) : null}
 
-      {loaded && preview ? (
+      {loaded && shown && preview ? (
         <div className="spec-import__preview" aria-label="Import preview">
           <div className="flex items-center gap-2">
             <FileText size={16} aria-hidden className="text-muted" />
             <span className="title min-w-0 flex-1 truncate">{loaded.path ?? "Pasted spec"}</span>
             <span className="caption text-muted orx-num">
-              {plural(loaded.plan.phases.length, "phase")}, {plural(taskTotal, "task")}
+              {plural(shown.phases.length, "phase")}, {plural(taskTotal, "task")}
             </span>
           </div>
-          <ol className="spec-import__phases">
-            {loaded.plan.phases.map((phase) => {
-              const done = phase.tasks.filter((task) => task.status === "done").length;
-              return (
-                <li key={phase.key}>
-                  <details>
-                    <summary className="spec-import__phase">
-                      <span className="min-w-0 flex-1 truncate">{phase.name}</span>
-                      <span className="caption text-muted orx-num">
-                        {done > 0 ? `${done} of ${phase.tasks.length} done` : plural(phase.tasks.length, "task")}
-                      </span>
-                    </summary>
-                    <ul className="spec-import__tasks">
-                      {phase.tasks.map((task) => (
-                        <li key={task.key}>
-                          <span className="min-w-0 flex-1">{task.title}</span>
-                          <span className={`orx-pill ${task.status === "done" ? "orx-pill--sync" : task.status === "backlog" ? "orx-pill--neutral" : "orx-pill--review"}`}>
-                            {TASK_STATUS_LABELS[task.status]}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </li>
-              );
-            })}
-          </ol>
-          <p className="caption m-0 text-muted">
-            Adds {plural(preview.phasesAdded, "phase")} and {plural(preview.tasksAdded, "task")}
-            {preview.tasksAdvanced > 0 ? `, moves ${preview.tasksAdvanced} forward` : ""}
-            {preview.tasksUnchanged > 0 ? `, leaves ${preview.tasksUnchanged} as they are` : ""}.
-            {preview.phasesReplaced.length > 0 ? ` Replaces the empty starter phases (${preview.phasesReplaced.join(", ")}).` : ""} Nothing on the board is deleted.
-          </p>
+          {compared ? (
+            <div className="spec-compare__summary">
+              <span className="caption">
+                Compared with the code: {compared.done} built, {compared.inProgress} started.{" "}
+                <button type="button" className="repo-picker__more" onClick={() => setCompared(null)}>
+                  Use the quick reading instead
+                </button>
+              </span>
+              {compared.summary ? <span className="caption text-muted">{compared.summary}</span> : null}
+            </div>
+          ) : null}
+          {shown.phases.length > 0 ? (
+            <ol className="spec-import__phases">
+              {shown.phases.map((phase) => {
+                const done = phase.tasks.filter((task) => task.status === "done").length;
+                return (
+                  <li key={phase.key}>
+                    <details>
+                      <summary className="spec-import__phase">
+                        <span className="min-w-0 flex-1 truncate">{phase.name}</span>
+                        <span className="caption text-muted orx-num">
+                          {done > 0 ? `${done} of ${phase.tasks.length} done` : plural(phase.tasks.length, "task")}
+                        </span>
+                      </summary>
+                      <ul className="spec-import__tasks">
+                        {phase.tasks.map((task) => {
+                          const evidence = EVIDENCE.exec(task.description)?.[1];
+                          return (
+                            <li key={task.key}>
+                              <span className="min-w-0 flex-1">
+                                {task.title}
+                                {evidence ? <span className="spec-import__evidence">{evidence}</span> : null}
+                              </span>
+                              <span className={`orx-pill ${task.status === "done" ? "orx-pill--sync" : task.status === "backlog" ? "orx-pill--neutral" : "orx-pill--review"}`}>
+                                {TASK_STATUS_LABELS[task.status]}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </details>
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <p className="caption m-0 text-muted">The quick reading found no phases or tasks in this file. Compare it with the code to have a coding agent read it.</p>
+          )}
+          {shown.phases.length > 0 ? (
+            <p className="caption m-0 text-muted">
+              Adds {plural(preview.phasesAdded, "phase")} and {plural(preview.tasksAdded, "task")}
+              {preview.tasksAdvanced > 0 ? `, moves ${preview.tasksAdvanced} forward` : ""}
+              {preview.tasksUnchanged > 0 ? `, leaves ${preview.tasksUnchanged} as they are` : ""}.
+              {preview.phasesReplaced.length > 0 ? ` Replaces the empty starter phases (${preview.phasesReplaced.join(", ")}).` : ""} Nothing on the board is deleted.
+            </p>
+          ) : null}
+          <CodeComparison projectId={projectId} spec={{ source: loaded.source, path: loaded.path, content: loaded.content }} onDone={onCompared} />
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="orx-btn orx-btn--primary" disabled={pending} onClick={runImport}>
-              {pending ? "Importing…" : "Import into the board"}
+            <button type="button" className="orx-btn orx-btn--primary" disabled={pending || shown.phases.length === 0} onClick={runImport}>
+              {pending ? "Importing…" : compared ? "Import the compared plan" : "Import into the board"}
             </button>
-            <button type="button" className="orx-btn orx-btn--ghost" disabled={pending} onClick={() => setLoaded(null)}>
+            <button type="button" className="orx-btn orx-btn--ghost" disabled={pending} onClick={close}>
               Cancel
             </button>
           </div>
@@ -260,17 +304,6 @@ export function SpecImport({ projectId, slug, basePath, repo, canImport, spec, b
           {error}
         </p>
       ) : null}
-
-      <details className="spec-import__compare">
-        <summary className="caption cursor-pointer text-muted">Mark what&rsquo;s already built, with Claude Code</summary>
-        <div className="flex flex-col gap-2 pt-2">
-          <p className="caption m-0 text-muted">
-            Orchestratr reads the spec&rsquo;s own ticks (checkboxes, ✅, ~~struck out~~). To compare it with the code instead, connect Claude Code (in the setup guide)
-            and ask it, in the project&rsquo;s folder:
-          </p>
-          <Command value={COMPARE_PROMPT} prose />
-        </div>
-      </details>
     </div>
   );
 }

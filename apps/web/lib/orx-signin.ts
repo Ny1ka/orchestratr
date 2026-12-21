@@ -11,7 +11,7 @@ import { supabasePublicEnv } from "@/lib/env";
 // the dashboard runs it because it's already on this computer. GitHub approves it at once for someone who just signed in.
 
 /** orx's home folder, exactly as orx works it out (ORX_HOME, then XDG_CONFIG_HOME, then ~/.config). */
-function orxHome(): string {
+export function orxHome(): string {
   return process.env.ORX_HOME ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "orchestratr");
 }
 
