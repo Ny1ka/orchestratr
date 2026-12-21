@@ -19,11 +19,28 @@ async function rejects(promise: Promise<unknown>): Promise<string> {
   throw new Error("Expected the statement to fail");
 }
 
-type Summary = { phases_added: number; phases_replaced: number; tasks_added: number; tasks_advanced: number; tasks_unchanged: number };
+type Summary = {
+  phases_added: number;
+  phases_replaced: number;
+  tasks_added: number;
+  tasks_advanced: number;
+  tasks_unchanged: number;
+  tasks_moved: number;
+  tasks_removed: number;
+  tasks_kept: number;
+  phases_removed: number;
+};
 
-async function importAs(userId: string, projectId: string, plan: unknown, spec: unknown = null): Promise<Summary> {
+async function importAs(userId: string, projectId: string, plan: unknown, spec: unknown = null, replaceEarlier?: boolean): Promise<Summary> {
   const result = await asUser(db, userId, () =>
-    db.query<{ summary: Summary }>(`select public.import_project_plan($1, $2::jsonb, $3::jsonb) as summary`, [projectId, JSON.stringify(plan), spec ? JSON.stringify(spec) : null]),
+    replaceEarlier === undefined
+      ? db.query<{ summary: Summary }>(`select public.import_project_plan($1, $2::jsonb, $3::jsonb) as summary`, [projectId, JSON.stringify(plan), spec ? JSON.stringify(spec) : null])
+      : db.query<{ summary: Summary }>(`select public.import_project_plan($1, $2::jsonb, $3::jsonb, $4) as summary`, [
+          projectId,
+          JSON.stringify(plan),
+          spec ? JSON.stringify(spec) : null,
+          replaceEarlier,
+        ]),
   );
   return result.rows[0]!.summary;
 }
@@ -124,6 +141,76 @@ describe("import_project_plan", () => {
     expect(await rejects(asUser(db, OWNER, () => db.query(`insert into public.project_specs (project_id, source, content) values ($1, 'upload', 'x')`, [PROJECT])))).toMatch(
       /permission denied/,
     );
+  });
+});
+
+describe("reading a spec again (replace_earlier)", () => {
+  const item = (title: string, status = "backlog", description = "") => ({ key: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"), title, description, status });
+  // What an older reader made of a spec: one phase, named after a heading that wasn't a phase.
+  const earlier = {
+    phases: [
+      {
+        key: "16-first-playable-sprint",
+        name: "16. First playable sprint",
+        tasks: [item("Build the test arena", "ready"), item("Add a training dummy"), item("Vague old item"), item("Started item")],
+      },
+    ],
+  };
+  const reread = {
+    phases: [
+      { key: "stage-0-feel-lab", name: "Stage 0: Feel lab", tasks: [item("Build the test arena", "ready", "Flat arena with blast zones."), item("Add a training dummy")] },
+      { key: "stage-1-slice", name: "Stage 1: Slice", tasks: [item("Results screen")] },
+    ],
+  };
+  const handMade = async () => (await db.query<{ count: number }>(`select count(*)::int as count from public.tasks where project_id = $1 and spec_key is null`, [PROJECT])).rows[0]!.count;
+  const phaseOrder = async () =>
+    (await db.query<{ name: string }>(`select name from public.phases where project_id = $1 order by "order", id`, [PROJECT])).rows.map((row) => row.name);
+
+  it("only adds when importing again normally, as before", async () => {
+    await importAs(OWNER, PROJECT, earlier);
+    const summary = await importAs(OWNER, PROJECT, reread);
+    expect(summary).toMatchObject({ tasks_added: 1, tasks_moved: 0, tasks_removed: 0, phases_removed: 0 });
+    expect((await task("Add a training dummy"))!.phase).toBe("16. First playable sprint");
+    expect(await task("Vague old item")).toBeDefined();
+  });
+
+  it("moves earlier tasks to their new phases, removes untouched ones it no longer has, and keeps started work", async () => {
+    await importAs(OWNER, PROJECT, earlier);
+    const before = await handMade();
+    await db.query(`update public.tasks set status = 'in_progress' where project_id = $1 and title = 'Started item'`, [PROJECT]);
+
+    const summary = await importAs(BUILDER, PROJECT, reread, { source: "upload", path: "SPEC.md", content: "# Spec" }, true);
+    expect(summary).toMatchObject({ phases_added: 2, tasks_added: 1, tasks_moved: 2, tasks_removed: 1, tasks_kept: 1, phases_removed: 0 });
+
+    expect(await task("Build the test arena")).toMatchObject({ phase: "Stage 0: Feel lab", status: "ready" });
+    const arena = await db.query<{ description: string }>(`select description from public.tasks where project_id = $1 and title = 'Build the test arena'`, [PROJECT]);
+    expect(arena.rows[0]!.description).toBe("Flat arena with blast zones.");
+    expect((await task("Add a training dummy"))!.phase).toBe("Stage 0: Feel lab");
+    expect(await task("Vague old item")).toBeUndefined();
+    // Someone started it: kept where it was, so its phase stays too.
+    expect(await task("Started item")).toMatchObject({ status: "in_progress", phase: "16. First playable sprint" });
+    // Tasks made by hand are never touched.
+    expect(await handMade()).toBe(before);
+    // The spec's phases come first, in its order.
+    expect((await phaseOrder()).slice(0, 2)).toEqual(["Stage 0: Feel lab", "Stage 1: Slice"]);
+  });
+
+  it("removes an earlier phase once nothing is left in it, and keeps claimed or assigned tasks", async () => {
+    await importAs(OWNER, PROJECT, earlier);
+    await db.query(`update public.tasks set assignee_id = $2 where project_id = $1 and title = 'Started item'`, [PROJECT, BUILDER]);
+    let summary = await importAs(OWNER, PROJECT, reread, null, true);
+    expect(summary).toMatchObject({ tasks_removed: 1, tasks_kept: 1, phases_removed: 0 });
+
+    await db.query(`update public.tasks set assignee_id = null where project_id = $1 and title = 'Started item'`, [PROJECT]);
+    summary = await importAs(OWNER, PROJECT, reread, null, true);
+    expect(summary).toMatchObject({ tasks_removed: 1, tasks_kept: 0, phases_removed: 1, tasks_added: 0, tasks_moved: 0 });
+    expect(await phaseOrder()).not.toContain("16. First playable sprint");
+  });
+
+  it("is still for owners and builders only", async () => {
+    await importAs(OWNER, PROJECT, earlier);
+    expect(await rejects(importAs(VIEWER, PROJECT, reread, null, true))).toMatch(/Only owners and builders/);
+    expect(await task("Vague old item")).toBeDefined();
   });
 });
 

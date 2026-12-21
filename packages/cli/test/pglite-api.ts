@@ -175,8 +175,8 @@ export class PgliteCoordinationApi implements CoordinationApi {
     return result.rows[0] ?? null;
   }
 
-  async importPlan(projectId: string, plan: SpecPlan, spec?: { source: ProjectSpec["source"]; path: string | null; content: string }): Promise<PlanImportSummary> {
-    const value = await this.one<PlanImportSummary>(`select public.import_project_plan($1, $2::jsonb, $3::jsonb) as value`, [projectId, JSON.stringify(plan), spec ? JSON.stringify(spec) : null]);
+  async importPlan(projectId: string, plan: SpecPlan, spec?: { source: ProjectSpec["source"]; path: string | null; content: string }, replaceEarlier?: boolean): Promise<PlanImportSummary> {
+    const value = await this.one<PlanImportSummary>(`select public.import_project_plan($1, $2::jsonb, $3::jsonb, $4) as value`, [projectId, JSON.stringify(plan), spec ? JSON.stringify(spec) : null, replaceEarlier === true]);
     this.server.changed(projectId);
     return value;
   }

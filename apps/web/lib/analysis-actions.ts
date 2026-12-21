@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser, getMyRole } from "@/lib/data";
 import { canSignInOrx } from "@/lib/orx-signin";
 import { cancelJob, checkFolder, findAgents, getJob, projectFolder, rememberFolder, startJob } from "@/lib/spec-analysis-runner";
-import type { SpecImportInput, SpecImportResult } from "@/lib/spec-actions";
+import type { SpecImportInput } from "@/lib/spec-actions";
+import { importResult, type ImportSummaryRow, type SpecImportResult } from "@/lib/spec-import-result";
 import { createClient } from "@/lib/supabase/server";
 
 // Preview routes (next dev only) show the demo project; its comparison is simulated so the screens can be checked.
@@ -157,23 +158,15 @@ export async function cancelSpecAnalysis(jobId: string): Promise<void> {
 }
 
 /** Imports the agent's plan (kept here on the server, not sent back from the page) with the spec it read. */
-export async function importSpecAnalysis(jobId: string, slug: string): Promise<SpecImportResult> {
+export async function importSpecAnalysis(jobId: string, slug: string, replaceEarlier = false): Promise<SpecImportResult> {
   const job = await myJob(jobId);
   if (!job || job.state !== "done" || !job.result) return { ok: false, error: "That comparison isn't available any more. Run it again." };
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("import_project_plan", { target_project_id: job.projectId, plan: job.result.plan, spec: job.spec });
+  const { data, error } = await supabase.rpc("import_project_plan", { target_project_id: job.projectId, plan: job.result.plan, spec: job.spec, replace_earlier: replaceEarlier === true });
   if (error || !data) {
     const known = error && (error.code === "P0001" || error.code === "42501");
     return { ok: false, error: known ? `${error.message}.` : "The import didn't go through. Try again." };
   }
   revalidatePath(`/p/${slug}`, "layout");
-  const summary = data as { phases_added: number; phases_replaced: number; tasks_added: number; tasks_advanced: number; tasks_unchanged: number };
-  return {
-    ok: true,
-    phasesAdded: summary.phases_added,
-    phasesReplaced: summary.phases_replaced,
-    tasksAdded: summary.tasks_added,
-    tasksAdvanced: summary.tasks_advanced,
-    tasksUnchanged: summary.tasks_unchanged,
-  };
+  return importResult(data as ImportSummaryRow);
 }

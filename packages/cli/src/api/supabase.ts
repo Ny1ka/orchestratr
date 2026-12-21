@@ -157,8 +157,8 @@ export class SupabaseCoordinationApi implements CoordinationApi {
     return (data as ProjectSpec | null) ?? null;
   }
 
-  importPlan(projectId: string, plan: SpecPlan, spec?: { source: ProjectSpec["source"]; path: string | null; content: string }): Promise<PlanImportSummary> {
-    return this.rpc("import_project_plan", { target_project_id: projectId, plan, spec: spec ?? null });
+  importPlan(projectId: string, plan: SpecPlan, spec?: { source: ProjectSpec["source"]; path: string | null; content: string }, replaceEarlier?: boolean): Promise<PlanImportSummary> {
+    return this.rpc("import_project_plan", { target_project_id: projectId, plan, spec: spec ?? null, replace_earlier: replaceEarlier === true });
   }
 
   subscribe(projectId: string, onChange: () => void): () => void {

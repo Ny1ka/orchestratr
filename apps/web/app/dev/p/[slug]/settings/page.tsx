@@ -9,10 +9,13 @@ import { SpecImport } from "@/components/spec/SpecImport";
 import { assertDevPreview } from "@/lib/dev";
 import { demoSnapshot } from "@/lib/fixtures";
 
-/** ?deleting=1 shows the notice while the team decides on deleting the project. */
-export default async function DevSettingsPage({ searchParams }: { searchParams: Promise<{ deleting?: string }> }) {
+/**
+ * ?deleting=1 shows the notice while the team decides on deleting the project. ?earlier=1 adds what an older reader
+ * made of the spec (one phase from a checklist heading), to read it again.
+ */
+export default async function DevSettingsPage({ searchParams }: { searchParams: Promise<{ deleting?: string; earlier?: string }> }) {
   assertDevPreview();
-  const { deleting } = await searchParams;
+  const { deleting, earlier } = await searchParams;
   const snapshot = demoSnapshot();
   const [owner, builder] = snapshot.members;
   const project = deleting
@@ -37,8 +40,20 @@ export default async function DevSettingsPage({ searchParams }: { searchParams: 
           canImport
           spec={{ source: "repo", path: "docs/SPEC.md", imported_at: "2026-12-18T15:00:00Z" }}
           board={{
-            phases: snapshot.phases.map((phase) => ({ name: phase.name, specKey: null, taskCount: taskCounts[phase.id] ?? 0 })),
-            tasks: snapshot.tasks.map((task) => ({ title: task.title, specKey: null, status: task.status })),
+            phases: [
+              ...snapshot.phases.map((phase) => ({ name: phase.name, specKey: null, taskCount: taskCounts[phase.id] ?? 0 })),
+              ...(earlier ? [{ name: "First sprint: checklist", specKey: "first-sprint-checklist", taskCount: 3 }] : []),
+            ],
+            tasks: [
+              ...snapshot.tasks.map((task) => ({ title: task.title, specKey: null, status: task.status })),
+              ...(earlier
+                ? [
+                    { title: "Build the test track and car handling", specKey: "build-the-test-track-and-car-handling", status: "ready" as const, phase: "First sprint: checklist", touched: false },
+                    { title: "Lap timer, results screen", specKey: "lap-timer-results-screen", status: "backlog" as const, phase: "First sprint: checklist", touched: false },
+                    { title: "Tune drift", specKey: "tune-drift", status: "in_progress" as const, phase: "First sprint: checklist", touched: true },
+                  ]
+                : []),
+            ],
           }}
         />
       </section>

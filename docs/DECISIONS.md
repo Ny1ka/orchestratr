@@ -201,3 +201,10 @@ A real game-design spec (17 numbered sections, a stage table, catalog tables, op
 - **Rejected: hosted analysis.** It would need the code on our side and our own model bill. **Kept: the copy prompt** for people without an agent or outside the desktop app.
 
 **Invites that never expire.** "Never" is stored as Postgres `infinity` in `invites.expires_at`, so the column stays not-null and every existing `expires_at > now()` check already treats it as open; no migration. Owners can extend an invite (7 or 30 days from now, or never), which also reopens an expired one; row-level security keeps this to owners, as with creating and revoking. Expiry only ever applied to the link: memberships don't expire.
+
+**Reading a spec again (Dec 21).** Imports only ever added, so a board filled in by an older reader kept its mistakes (the Pixel spec's single "16. First playable sprint" phase stayed beside the six new stages). `import_project_plan` gained `replace_earlier` (migration `20261221000014`, default off so older apps behave as before):
+
+- **The reading owns what it made and nobody touched.** A task with a `spec_key` that is Backlog or Ready, unassigned and never claimed takes the new reading's title, description and phase, or is removed if the new reading doesn't have it. A task someone has worked on only moves phase. Tasks made by hand are never moved or removed.
+- **Phases** from earlier imports left empty are removed, and the plan's phases are put first, in its order.
+- **The app offers it, checked, when reading the same spec again** (Read it again, or the same path) and unchecked for a different file, which would otherwise wipe the first spec's untouched tasks. The preview counts moves, removals and kept tasks with the same rules (`previewImport(..., { replaceEarlier })`).
+- Agents get the same option on `import_plan`.

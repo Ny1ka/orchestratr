@@ -315,24 +315,36 @@ export async function getMySetupMarks(projectId: string): Promise<Set<string>> {
 /** The spec last imported, and the board as an import sees it (for previewing what a new import would change). */
 export async function getSpecState(projectId: string): Promise<{ spec: ImportedSpec | null; board: BoardForImport }> {
   const supabase = await createClient();
-  const [spec, phases, tasks] = await Promise.all([
+  const [spec, phases, tasks, claims] = await Promise.all([
     supabase.from("project_specs").select("source, path, imported_at").eq("project_id", projectId).maybeSingle(),
     supabase.from("phases").select("id, name, spec_key").eq("project_id", projectId),
-    supabase.from("tasks").select("title, spec_key, status, phase_id").eq("project_id", projectId),
+    supabase.from("tasks").select("id, title, spec_key, status, phase_id, assignee_id").eq("project_id", projectId),
+    supabase.from("claims").select("task_id").eq("project_id", projectId),
   ]);
   if (spec.error) throw spec.error;
   if (phases.error) throw phases.error;
   if (tasks.error) throw tasks.error;
-  const taskRows = (tasks.data ?? []) as { title: string; spec_key: string | null; status: SpecTaskStatus; phase_id: string | null }[];
+  if (claims.error) throw claims.error;
+  const taskRows = (tasks.data ?? []) as { id: string; title: string; spec_key: string | null; status: SpecTaskStatus; phase_id: string | null; assignee_id: string | null }[];
+  const phaseRows = (phases.data ?? []) as { id: string; name: string; spec_key: string | null }[];
+  const phaseNames = new Map(phaseRows.map((phase) => [phase.id, phase.name]));
+  const claimed = new Set(((claims.data ?? []) as { task_id: string }[]).map((claim) => claim.task_id));
   return {
     spec: (spec.data as ImportedSpec | null) ?? null,
     board: {
-      phases: ((phases.data ?? []) as { id: string; name: string; spec_key: string | null }[]).map((phase) => ({
+      phases: phaseRows.map((phase) => ({
         name: phase.name,
         specKey: phase.spec_key,
         taskCount: taskRows.filter((task) => task.phase_id === phase.id).length,
       })),
-      tasks: taskRows.map((task) => ({ title: task.title, specKey: task.spec_key, status: task.status })),
+      // "Touched" as the database decides it when reading a spec again: past Ready, assigned, or ever claimed.
+      tasks: taskRows.map((task) => ({
+        title: task.title,
+        specKey: task.spec_key,
+        status: task.status,
+        phase: task.phase_id ? (phaseNames.get(task.phase_id) ?? null) : null,
+        touched: (task.status !== "backlog" && task.status !== "ready") || task.assignee_id !== null || claimed.has(task.id),
+      })),
     },
   };
 }

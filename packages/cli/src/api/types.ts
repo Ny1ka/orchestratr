@@ -126,6 +126,11 @@ export interface PlanImportSummary {
   tasks_added: number;
   tasks_advanced: number;
   tasks_unchanged: number;
+  /** Only when reading the spec again (replace_earlier). */
+  tasks_moved?: number;
+  tasks_removed?: number;
+  tasks_kept?: number;
+  phases_removed?: number;
 }
 
 /** Everything the CLI and MCP server need from the Orchestratr server. Implemented over Supabase, and over PGlite in tests. */
@@ -152,7 +157,7 @@ export interface CoordinationApi {
   /** The spec last imported into the project, if any. */
   getSpec(projectId: string): Promise<ProjectSpec | null>;
   /** Merges a plan into the board: new phases and tasks are added, matching tasks only move forward. Owners and builders only. */
-  importPlan(projectId: string, plan: SpecPlan, spec?: { source: ProjectSpec["source"]; path: string | null; content: string }): Promise<PlanImportSummary>;
+  importPlan(projectId: string, plan: SpecPlan, spec?: { source: ProjectSpec["source"]; path: string | null; content: string }, replaceEarlier?: boolean): Promise<PlanImportSummary>;
   /** Calls onChange whenever claims, leases, sync reports, contract changes or the merge queue change. Returns an unsubscribe function. */
   subscribe(projectId: string, onChange: () => void): () => void;
 }

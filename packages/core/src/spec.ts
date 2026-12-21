@@ -894,7 +894,15 @@ const STATUS_RANK: Record<SpecTaskStatus, number> = { backlog: 0, ready: 1, in_p
 
 export interface BoardForImport {
   phases: { name: string; specKey: string | null; taskCount: number }[];
-  tasks: { title: string; specKey: string | null; status: SpecTaskStatus }[];
+  tasks: {
+    title: string;
+    specKey: string | null;
+    status: SpecTaskStatus;
+    /** The phase it's in, by name. */
+    phase?: string | null;
+    /** Assigned, claimed at some point, or past Ready: someone has worked on it. */
+    touched?: boolean;
+  }[];
 }
 
 export interface ImportPreview {
@@ -906,28 +914,90 @@ export interface ImportPreview {
   tasksDone: number;
   /** Empty phases from the template that the spec's phases replace. */
   phasesReplaced: string[];
+  /** Reading again (replaceEarlier): earlier tasks going to another phase. */
+  tasksMoved: number;
+  /** Reading again: untouched earlier tasks this reading doesn't have. */
+  tasksRemoved: number;
+  /** Reading again: earlier tasks this reading doesn't have that someone worked on, so they stay. */
+  tasksKept: number;
+  /** Reading again: earlier phases left empty. */
+  phasesRemoved: string[];
 }
 
-/** What importing would do. Matches the database's rules: by key, then by title; statuses only move forward. */
-export function previewImport(plan: SpecPlan, board: BoardForImport): ImportPreview {
+/** Whether the board has anything from an earlier import, which reading the spec again would replace. */
+export function hasEarlierReading(board: BoardForImport): boolean {
+  return board.phases.some((phase) => phase.specKey !== null) || board.tasks.some((task) => task.specKey !== null);
+}
+
+/**
+ * What importing would do. Matches the database's rules (import_project_plan): by key, then by title; statuses only
+ * move forward. With replaceEarlier, what an earlier import added moves to this reading's phases, and the untouched
+ * part of it that this reading doesn't have goes.
+ */
+export function previewImport(plan: SpecPlan, board: BoardForImport, options: { replaceEarlier?: boolean } = {}): ImportPreview {
+  const lower = (text: string) => text.trim().toLowerCase();
   const byKey = new Map(board.tasks.filter((task) => task.specKey).map((task) => [task.specKey!, task]));
-  const byTitle = new Map(board.tasks.map((task) => [task.title.trim().toLowerCase(), task]));
+  const byTitle = new Map<string, BoardForImport["tasks"][number]>();
+  for (const task of board.tasks) if (!byTitle.has(lower(task.title))) byTitle.set(lower(task.title), task);
   const phaseKeys = new Set(board.phases.flatMap((phase) => (phase.specKey ? [phase.specKey] : [])));
-  const preview: ImportPreview = { phasesAdded: 0, tasksAdded: 0, tasksAdvanced: 0, tasksUnchanged: 0, tasksDone: 0, phasesReplaced: [] };
+  const preview: ImportPreview = {
+    phasesAdded: 0,
+    tasksAdded: 0,
+    tasksAdvanced: 0,
+    tasksUnchanged: 0,
+    tasksDone: 0,
+    phasesReplaced: [],
+    tasksMoved: 0,
+    tasksRemoved: 0,
+    tasksKept: 0,
+    phasesRemoved: [],
+  };
   // Only the first import replaces the template's empty phases (as the database does).
   const firstImport = board.phases.every((phase) => phase.specKey === null);
   const replaced = plan.phases.length > 0 && firstImport ? board.phases.filter((phase) => phase.taskCount === 0) : [];
   preview.phasesReplaced = replaced.map((phase) => phase.name);
-  const remaining = new Set(board.phases.filter((phase) => !replaced.includes(phase)).map((phase) => phase.name.trim().toLowerCase()));
+  const remaining = board.phases.filter((phase) => !replaced.includes(phase));
+  const matched = new Set<BoardForImport["tasks"][number]>();
+  const planPhases = new Set<BoardForImport["phases"][number]>();
+  // Where each board task ends up, by phase name, to see which earlier phases are left empty.
+  const endsIn = new Map(board.tasks.map((task) => [task, task.phase ? lower(task.phase) : null]));
   for (const phase of plan.phases) {
-    if (!phaseKeys.has(phase.key) && !remaining.has(phase.name.trim().toLowerCase())) preview.phasesAdded += 1;
+    const existingPhase = remaining.find((candidate) => candidate.specKey === phase.key) ?? remaining.find((candidate) => lower(candidate.name) === lower(phase.name));
+    if (existingPhase) planPhases.add(existingPhase);
+    else if (!phaseKeys.has(phase.key)) preview.phasesAdded += 1;
+    const phaseName = lower(existingPhase?.name ?? phase.name);
     for (const task of phase.tasks) {
       if (task.status === "done") preview.tasksDone += 1;
-      const existing = byKey.get(task.key) ?? byTitle.get(task.title.trim().toLowerCase());
-      if (!existing) preview.tasksAdded += 1;
-      else if (STATUS_RANK[task.status] > STATUS_RANK[existing.status]) preview.tasksAdvanced += 1;
+      const existing = byKey.get(task.key) ?? byTitle.get(lower(task.title));
+      if (!existing) {
+        preview.tasksAdded += 1;
+        continue;
+      }
+      if (matched.has(existing)) {
+        preview.tasksUnchanged += 1;
+        continue;
+      }
+      matched.add(existing);
+      if (options.replaceEarlier && existing.specKey) {
+        if ((existing.phase ? lower(existing.phase) : null) !== phaseName) preview.tasksMoved += 1;
+        endsIn.set(existing, phaseName);
+      }
+      if (STATUS_RANK[task.status] > STATUS_RANK[existing.status]) preview.tasksAdvanced += 1;
       else preview.tasksUnchanged += 1;
     }
+  }
+  if (options.replaceEarlier) {
+    for (const task of board.tasks) {
+      if (!task.specKey || matched.has(task)) continue;
+      const touched = task.touched ?? (task.status !== "backlog" && task.status !== "ready");
+      if (touched) preview.tasksKept += 1;
+      else {
+        preview.tasksRemoved += 1;
+        endsIn.delete(task);
+      }
+    }
+    const occupied = new Set(endsIn.values());
+    preview.phasesRemoved = remaining.filter((phase) => phase.specKey !== null && !planPhases.has(phase) && !occupied.has(lower(phase.name))).map((phase) => phase.name);
   }
   return preview;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePlan, parseSpec, previewImport, specCandidates, specKey, type SpecPlan } from "../src";
+import { hasEarlierReading, normalizePlan, parseSpec, previewImport, specCandidates, specKey, type SpecPlan } from "../src";
 
 const titles = (plan: SpecPlan) => plan.phases.map((phase) => [phase.name, phase.tasks.map((task) => `${task.status}: ${task.title}`)]);
 
@@ -203,7 +203,8 @@ describe("previewImport", () => {
         { title: "Jumping", specKey: "jumping", status: "in_progress" },
       ],
     });
-    expect(preview).toEqual({ phasesAdded: 1, tasksAdded: 1, tasksAdvanced: 1, tasksUnchanged: 1, tasksDone: 1, phasesReplaced: ["Prototype"] });
+    expect(preview).toMatchObject({ phasesAdded: 1, tasksAdded: 1, tasksAdvanced: 1, tasksUnchanged: 1, tasksDone: 1, phasesReplaced: ["Prototype"] });
+    expect(preview).toMatchObject({ tasksMoved: 0, tasksRemoved: 0, tasksKept: 0, phasesRemoved: [] });
   });
 
   it("replaces empty phases only on the first import", () => {
@@ -216,6 +217,27 @@ describe("previewImport", () => {
     });
     expect(preview.phasesReplaced).toEqual([]);
     expect(preview.phasesAdded).toBe(0);
+  });
+
+  it("reading again moves an earlier reading's tasks, removes its untouched leftovers and empty phases, keeps started work", () => {
+    const board = {
+      phases: [
+        { name: "16. First playable sprint", specKey: "16-first-playable-sprint", taskCount: 4 },
+        { name: "Ideas", specKey: null, taskCount: 1 },
+      ],
+      tasks: [
+        { title: "Movement", specKey: "movement", status: "ready" as const, phase: "16. First playable sprint", touched: false },
+        { title: "Old wording of jumping", specKey: "old-wording-of-jumping", status: "backlog" as const, phase: "16. First playable sprint", touched: false },
+        { title: "Assigned leftover", specKey: "assigned-leftover", status: "backlog" as const, phase: "Ideas", touched: true },
+        { title: "Hand-made", specKey: null, status: "backlog" as const, phase: "Ideas", touched: false },
+      ],
+    };
+    expect(hasEarlierReading(board)).toBe(true);
+    const preview = previewImport(plan, board, { replaceEarlier: true });
+    expect(preview).toMatchObject({ phasesAdded: 1, tasksAdded: 2, tasksMoved: 1, tasksRemoved: 1, tasksKept: 1, phasesRemoved: ["16. First playable sprint"] });
+    // Without it, nothing moves or goes.
+    expect(previewImport(plan, board)).toMatchObject({ tasksMoved: 0, tasksRemoved: 0, phasesRemoved: [] });
+    expect(hasEarlierReading({ phases: [{ name: "Ideas", specKey: null, taskCount: 0 }], tasks: [] })).toBe(false);
   });
 });
 

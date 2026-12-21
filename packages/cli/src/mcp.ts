@@ -135,7 +135,7 @@ export function createMcpServer(options: McpOptions): { server: McpServer; coord
     {
       title: "Import a plan into the board",
       description:
-        "Fills in the board from the spec. Send every phase (milestone) in order with its tasks and how far each is in the code. Phases and tasks that match existing ones by name are updated, not duplicated; statuses only move forward, and claimed tasks are left alone. Owners and builders only.",
+        "Fills in the board from the spec. Send every phase (milestone) in order with its tasks and how far each is in the code. Phases and tasks that match existing ones by name are updated, not duplicated; statuses only move forward, and claimed tasks are left alone. To redo the board from the spec (after reading it more carefully, or comparing it with the code), set replace_earlier: what earlier imports added moves to your phases, and the parts you leave out that nobody worked on are removed. Owners and builders only.",
       inputSchema: {
         phases: z
           .array(z.object({ name: z.string().min(1).max(120), tasks: z.array(planTask).max(SPEC_MAX_TASKS) }))
@@ -143,15 +143,22 @@ export function createMcpServer(options: McpOptions): { server: McpServer; coord
           .max(SPEC_MAX_PHASES),
         spec_path: z.string().max(500).optional().describe("The repo path of the spec this plan comes from, like docs/SPEC.md, to save it with the import."),
         spec_markdown: z.string().max(512 * 1024).optional().describe("The spec's text, saved so everyone can see what the board was built from."),
+        replace_earlier: z
+          .boolean()
+          .optional()
+          .describe("Replace what earlier spec imports put on the board instead of only adding: send the whole plan when you set this. Tasks made by hand and tasks someone has worked on are never removed."),
       },
     },
-    ({ phases, spec_path, spec_markdown }) =>
+    ({ phases, spec_path, spec_markdown, replace_earlier }) =>
       respond(async (c) => {
         const plan = normalizePlan({ phases });
         const spec = spec_markdown ? { source: "agent" as const, path: spec_path ?? null, content: spec_markdown } : undefined;
-        const summary = await c.api.importPlan(c.projectId, plan, spec);
+        const summary = await c.api.importPlan(c.projectId, plan, spec, replace_earlier === true);
         return [
           `Imported into the board: ${summary.phases_added} new phase${summary.phases_added === 1 ? "" : "s"}, ${summary.tasks_added} new task${summary.tasks_added === 1 ? "" : "s"}, ${summary.tasks_advanced} moved forward, ${summary.tasks_unchanged} already up to date.`,
+          replace_earlier
+            ? `From the earlier reading: ${summary.tasks_moved ?? 0} moved to another phase, ${summary.tasks_removed ?? 0} removed, ${summary.tasks_kept ?? 0} kept because someone worked on them, ${summary.phases_removed ?? 0} empty phase${summary.phases_removed === 1 ? "" : "s"} removed.`
+            : "",
           summary.phases_replaced > 0 ? `Replaced ${summary.phases_replaced} empty starter phase${summary.phases_replaced === 1 ? "" : "s"}.` : "",
           "Call list_tasks to see what's ready.",
         ]

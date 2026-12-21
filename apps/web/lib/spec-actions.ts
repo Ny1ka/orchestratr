@@ -2,10 +2,12 @@
 
 import { parseSpec, SPEC_MAX_BYTES } from "@orchestratr/core";
 import { revalidatePath } from "next/cache";
+import { getMyRole } from "@/lib/data";
+import { importResult, type ImportSummaryRow, type SpecImportResult } from "@/lib/spec-import-result";
 import { createClient } from "@/lib/supabase/server";
 
 // Importing a project's spec into the board. The github-link function reads files from the connected repository; the
-// database merges the plan (import_project_plan in migration 20261220000013), so a re-import never duplicates anything.
+// database merges the plan (import_project_plan, migrations 20261220000013 and 20261221000014), so a re-import never duplicates anything.
 
 export interface SpecFile {
   path: string;
@@ -42,12 +44,41 @@ export interface SpecImportInput {
   content: string;
 }
 
-export type SpecImportResult =
-  | { ok: true; phasesAdded: number; phasesReplaced: number; tasksAdded: number; tasksAdvanced: number; tasksUnchanged: number }
-  | { ok: false; error: string };
+export type { SpecImportResult } from "@/lib/spec-import-result";
+
+const DEMO_SPEC = `# Skyrun
+
+## Roadmap
+
+| Stage | Build | Done when |
+| --- | --- | --- |
+| 0. Driving lab | One test track, camera, car handling | Driving feels good |
+| 1. Race slice | Two cars, lap timer, results screen | Two players finish a race |
+
+## Driving
+- Steering responds instantly, with drift on release
+- **Boost:** short burst with a visible cooldown
+
+## First sprint: checklist
+1. Build the test track and car handling
+2. Add a lap timer and the results screen
+`;
+
+/** The spec the board was last filled in from, to read it again (with a newer reader, say). Owners and builders. */
+export async function readImportedSpec(projectId: string): Promise<SpecImportInput | { error: string }> {
+  // Preview routes (next dev only) show the demo project, which has no stored spec.
+  if (process.env.NODE_ENV === "development" && projectId === "demo") return { source: "repo", path: "docs/SPEC.md", content: DEMO_SPEC };
+  const role = await getMyRole(projectId);
+  if (role !== "owner" && role !== "builder") return { error: "Only owners and builders can import a spec." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("project_specs").select("source, path, content").eq("project_id", projectId).maybeSingle();
+  if (error || !data) return { error: "There's no imported spec to read again." };
+  const row = data as { source: string; path: string | null; content: string };
+  return { source: row.source === "repo" ? "repo" : "upload", path: row.path, content: row.content };
+}
 
 /** Reads the spec again here (never trusting the preview) and merges it into the board. Owners and builders only. */
-export async function importSpec(projectId: string, slug: string, input: SpecImportInput): Promise<SpecImportResult> {
+export async function importSpec(projectId: string, slug: string, input: SpecImportInput, replaceEarlier = false): Promise<SpecImportResult> {
   if (new TextEncoder().encode(input.content).length > SPEC_MAX_BYTES) return { ok: false, error: "That file is over 512 KB. Import a shorter spec." };
   const plan = parseSpec(input.content);
   if (plan.phases.every((phase) => phase.tasks.length === 0)) {
@@ -59,21 +90,14 @@ export async function importSpec(projectId: string, slug: string, input: SpecImp
     target_project_id: projectId,
     plan,
     spec: { source: input.source === "repo" ? "repo" : "upload", path, content: input.content },
+    replace_earlier: replaceEarlier === true,
   });
   if (error || !data) {
     const known = error && (error.code === "P0001" || error.code === "42501");
     return { ok: false, error: known ? `${error.message}.` : "The import didn't go through. Try again." };
   }
   revalidatePath(`/p/${slug}`, "layout");
-  const summary = data as { phases_added: number; phases_replaced: number; tasks_added: number; tasks_advanced: number; tasks_unchanged: number };
-  return {
-    ok: true,
-    phasesAdded: summary.phases_added,
-    phasesReplaced: summary.phases_replaced,
-    tasksAdded: summary.tasks_added,
-    tasksAdvanced: summary.tasks_advanced,
-    tasksUnchanged: summary.tasks_unchanged,
-  };
+  return importResult(data as ImportSummaryRow);
 }
 
 /** Notes that the person has opened a page the setup guide asks them to look at. */

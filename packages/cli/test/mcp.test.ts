@@ -165,6 +165,15 @@ describe("MCP server", () => {
     const after = JSON.parse((await claude.call("get_spec")).text) as { spec: { from: string; markdown: string }; tasks: { title: string; status: string; phase: string }[] };
     expect(after.spec).toMatchObject({ from: "docs/SPEC.md", markdown: plan.spec_markdown });
     expect(after.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ title: "Daily quests", status: "ready", phase: "M5 Live ops" })]));
+    // Reading it again, sorted differently: earlier tasks move, an untouched one it drops goes, the empty phase too.
+    const redo = await claude.call("import_plan", {
+      phases: [{ name: "Stage 1: Retention", tasks: [{ title: "Daily quests", status: "ready" }] }],
+      replace_earlier: true,
+    });
+    expect(redo.text).toContain("1 moved to another phase, 1 removed, 0 kept because someone worked on them, 1 empty phase removed");
+    const sorted = JSON.parse((await claude.call("get_spec")).text) as { tasks: { title: string; phase: string }[] };
+    expect(sorted.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ title: "Daily quests", phase: "Stage 1: Retention" })]));
+    expect(sorted.tasks.some((task) => task.title === "Season pass")).toBe(false);
   });
 
   it("explains refusals instead of failing silently", async () => {
