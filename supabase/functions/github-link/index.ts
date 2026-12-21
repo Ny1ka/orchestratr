@@ -71,6 +71,18 @@ Deno.serve((request) => {
       async recordSetup(projectId, done, note) {
         await db.rpc("record_repo_setup", { target_project_id: projectId, done, note });
       },
+      async syncedAt(projectId) {
+        const { data } = await db.from("projects").select("github_synced_at").eq("id", projectId).maybeSingle();
+        return data?.github_synced_at ? Date.parse(String(data.github_synced_at)) : null;
+      },
+      async applySync(projectId, copy, complete) {
+        const { error } = await db.rpc("apply_github_sync", { target_project_id: projectId, issues: copy.issues, pulls: copy.pulls, milestones: copy.milestones, complete });
+        if (error) console.error("apply_github_sync failed:", error.message);
+        return !error;
+      },
+      async recordSyncFailure(projectId, note) {
+        await db.rpc("record_github_sync_failure", { target_project_id: projectId, note });
+      },
     },
   });
 });

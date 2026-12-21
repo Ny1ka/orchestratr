@@ -65,7 +65,8 @@ export function Spotlight({ view, overall, summary, basePath }: SpotlightProps) 
           <span className="frac">{view.figure.frac}</span>
         </span>
         <DeltaChip value={view.doneThisWeek} className="spotlight-delta">
-          {view.doneThisWeek} {view.doneThisWeek === 1 ? "task" : "tasks"} done this week
+          {view.doneThisWeek} {view.workNoun}
+          {view.doneThisWeek === 1 ? "" : "s"} {view.workNoun === "issue" ? "closed" : "done"} this week
         </DeltaChip>
       </div>
 

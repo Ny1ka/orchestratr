@@ -326,3 +326,18 @@ a { color: inherit; }
 .page-skeleton__panel { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 @keyframes page-skeleton-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .page-skeleton__bar, .page-skeleton__card { animation: none; } }
+
+/* Issues: the repository's GitHub issues, by column. */
+.issues-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 300px)); gap: var(--space-4); align-items: start; }
+.issues-grid .orx-column { width: auto; }
+.issues-card { cursor: pointer; }
+.issues-card--dropped .orx-task__title { color: var(--text-muted); text-decoration: line-through; }
+.issues-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font: 500 11px/18px var(--font-mono); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.issues-chip__dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.issues-chip--milestone { border-style: dashed; }
+.issues-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.issues-note { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); }
+.issues-sync--spinning { animation: issues-spin 900ms linear infinite; }
+@keyframes issues-spin { to { transform: rotate(360deg); } }
+@media (max-width: 1100px) { .issues-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .issues-sync--spinning { animation: none; } }

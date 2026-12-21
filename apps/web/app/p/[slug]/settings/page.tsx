@@ -9,6 +9,7 @@ import { parseLinkResult } from "@/lib/github-link";
 import { PhaseEditor } from "@/components/settings/PhaseEditor";
 import { SeenMarker } from "@/components/setup/SeenMarker";
 import { SpecImport } from "@/components/spec/SpecImport";
+import { worksFromGitHub } from "@/lib/github-work";
 import { getInvites, getMyRole, getMySetupMarks, getProjectSnapshot, getSpecState, requireUser } from "@/lib/data";
 import { formatRelativeExpiry } from "@/lib/format";
 import { extendInvite, revokeInvite } from "./actions";
@@ -74,7 +75,17 @@ export default async function SettingsPage({
           <h2 id="phases-heading" className="label m-0">
             Phases
           </h2>
-          <p className="caption m-0 text-muted">Overall progress is the weighted average of phases. One phase is current at a time.</p>
+          {worksFromGitHub(snapshot) ? (
+            <p className="caption m-0 text-muted">
+              This project&rsquo;s phases are its{" "}
+              <a href={`https://github.com/${project.repo_full_name}/milestones`} target="_blank" rel="noreferrer" className="issues-link">
+                GitHub milestones
+              </a>
+              : add, rename and date them there. The phases below only hold Orchestratr tasks that haven&rsquo;t moved to GitHub yet.
+            </p>
+          ) : (
+            <p className="caption m-0 text-muted">Overall progress is the weighted average of phases. One phase is current at a time.</p>
+          )}
         </div>
         <PhaseEditor
           phases={snapshot.phases}

@@ -1,6 +1,7 @@
 import { parseChartRange } from "@orchestratr/core";
 import { ProjectHome } from "@/components/home/ProjectHome";
 import { getMergeTimes, getMyRole, getPeopleActivity, getProjectSnapshot, getReleases, getSetupFacts, requireUser } from "@/lib/data";
+import { withGitHubWork } from "@/lib/github-work";
 import { buildHomeView } from "@/lib/views";
 
 export default async function ProjectHomePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ range?: string }> }) {
@@ -16,7 +17,7 @@ export default async function ProjectHomePage({ params, searchParams }: { params
     getPeopleActivity(projectId),
     getSetupFacts(snapshot, user.id),
   ]);
-  const view = buildHomeView(snapshot, myRole, now, {
+  const view = buildHomeView(withGitHubWork(snapshot), myRole, now, {
     merges,
     releases,
     weekEvents: week.recentEvents,

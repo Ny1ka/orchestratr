@@ -8,6 +8,9 @@ export const TASK_STATUS_SCORES: Record<TaskStatus, number> = {
   done: 1,
 };
 
+/** GitHub's own rule, for projects whose work is GitHub issues: closed counts, nothing else does. */
+export const CLOSED_ONLY_SCORES: Record<TaskStatus, number> = { backlog: 0, ready: 0, in_progress: 0, in_review: 0, done: 1 };
+
 export const PROGRESS_RULE_TEXT =
   "Tasks count 0 in Backlog and Ready, 0.5 In progress, 0.8 In review, 1 Done. Phase progress is the average; overall progress is the weighted average of phases.";
 
@@ -17,9 +20,9 @@ export interface PhaseProgressInput {
 }
 
 /** Returns a fraction in [0, 1]. A phase with no tasks counts as 0. */
-export function phaseProgress(taskStatuses: readonly TaskStatus[]): number {
+export function phaseProgress(taskStatuses: readonly TaskStatus[], scores: Record<TaskStatus, number> = TASK_STATUS_SCORES): number {
   if (taskStatuses.length === 0) return 0;
-  const total = taskStatuses.reduce((sum, status) => sum + TASK_STATUS_SCORES[status], 0);
+  const total = taskStatuses.reduce((sum, status) => sum + scores[status], 0);
   return total / taskStatuses.length;
 }
 

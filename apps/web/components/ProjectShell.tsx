@@ -10,7 +10,7 @@ export interface ProjectShellProps {
   theme: Theme;
   basePath: string;
   people: PersonView[];
-  counts: { board: number; people: number };
+  counts: { issues: number | null; board: number; people: number };
   canInvite: boolean;
   /** Shown above every page while a request to delete the project waits. */
   notice?: React.ReactNode;

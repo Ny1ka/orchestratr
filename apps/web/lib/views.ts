@@ -16,8 +16,10 @@ import {
   formatDuration,
   formatRelativeTime,
   isLive,
+  CLOSED_ONLY_SCORES,
   overallProgress,
   phaseProgress,
+  TASK_STATUS_SCORES,
   sortClaims,
   worstHealth,
   type ActivitySegment,
@@ -79,6 +81,8 @@ export interface ChartDayView extends ChartDay {
 export interface SpotlightView {
   figure: { whole: string; frac: string; text: string };
   doneThisWeek: number;
+  /** What the work is called: GitHub issues, or Orchestratr's own tasks. */
+  workNoun: "issue" | "task";
   range: ChartRangeWeeks;
   days: ChartDayView[];
   axis: { date: string; label: string }[];
@@ -188,7 +192,11 @@ export function healthOf(claim: ClaimRow, reports: Map<string, SyncReportRow>, n
 export function buildShellView(snapshot: ProjectSnapshot, myRole: MemberRole | null, now: Date = new Date()) {
   return {
     people: [...buildPeople(snapshot, now).values()],
-    counts: { board: snapshot.tasks.filter((task) => task.status !== "done").length, people: snapshot.members.length },
+    counts: {
+      issues: snapshot.project.repo_full_name ? snapshot.issues.filter((issue) => issue.state === "open").length : null,
+      board: snapshot.tasks.filter((task) => task.status !== "done").length,
+      people: snapshot.members.length,
+    },
     canInvite: myRole === "owner",
   };
 }
@@ -251,14 +259,24 @@ function dateOnly(date: string): Date {
   return new Date(`${date}T00:00:00Z`);
 }
 
-export function buildSpotlight(overall: number, extras: Pick<HomeExtras, "merges" | "releases" | "weekEvents" | "range">, now: Date): SpotlightView {
+export function buildSpotlight(
+  overall: number,
+  extras: Pick<HomeExtras, "merges" | "releases" | "weekEvents" | "range">,
+  now: Date,
+  closedIssues: readonly { closed_at: string | null }[] | null = null,
+): SpotlightView {
+  const since = weekAgo(now);
   const days = mergesPerDay({ merges: extras.merges, releases: extras.releases, weeks: extras.range, now }).map((day) => ({
     ...day,
     label: DAY_LABEL.format(dateOnly(day.date)),
   }));
   return {
     figure: splitPercent(overall),
-    doneThisWeek: tasksDoneSince(extras.weekEvents, weekAgo(now)),
+    // For a project on GitHub: issues closed in the last seven days.
+    doneThisWeek: closedIssues
+      ? closedIssues.filter((issue) => issue.closed_at !== null && new Date(issue.closed_at) >= since).length
+      : tasksDoneSince(extras.weekEvents, since),
+    workNoun: closedIssues ? "issue" : "task",
     range: extras.range,
     days,
     axis: chartAxisDates(days).map((date) => ({ date, label: AXIS_LABEL.format(dateOnly(date)) })),
@@ -369,8 +387,10 @@ function eyebrowFor(project: ProjectRow, memberCount: number): string {
 
 const NO_EXTRAS: HomeExtras = { merges: [], releases: [], weekEvents: [], range: DEFAULT_CHART_RANGE, setupFacts: null };
 
-export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | null, now: Date = new Date(), extras: HomeExtras = NO_EXTRAS): HomeView {
+export function buildHomeView(snapshot: ProjectSnapshot & { fromGitHub?: boolean; claimTitles?: Map<string, string> }, myRole: MemberRole | null, now: Date = new Date(), extras: HomeExtras = NO_EXTRAS): HomeView {
   const { project, phases, tasks } = snapshot;
+  // GitHub's rule for GitHub issues (closed out of total); Orchestratr's partial credit for its own tasks.
+  const scores = snapshot.fromGitHub ? CLOSED_ONLY_SCORES : TASK_STATUS_SCORES;
   const people = buildPeople(snapshot, now);
   const reports = latestReportsByClaim(snapshot.syncReports);
   const taskById = new Map(tasks.map((task) => [task.id, task]));
@@ -390,7 +410,7 @@ export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | nu
       id: phase.id,
       name: phase.name,
       status: phase.status,
-      fraction: phaseProgress(statuses),
+      fraction: phaseProgress(statuses, scores),
       doneCount: statuses.filter((status) => status === "done").length,
       taskCount: statuses.length,
       dateLabel: phase.target_date ? formatCalendarDate(phase.target_date) : null,
@@ -402,7 +422,7 @@ export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | nu
     snapshot.claims.map((claim) => ({
       id: claim.id,
       taskId: claim.task_id,
-      taskTitle: taskById.get(claim.task_id)?.title ?? claim.branch,
+      taskTitle: snapshot.claimTitles?.get(claim.task_id) ?? taskById.get(claim.task_id)?.title ?? claim.branch,
       person: people.get(claim.user_id) ?? unknownPerson(claim.user_id),
       agent: claim.agent,
       branch: claim.branch,
@@ -439,11 +459,15 @@ export function buildHomeView(snapshot: ProjectSnapshot, myRole: MemberRole | nu
       };
     });
 
-  const overall = overallProgress(phases.map((phase) => ({ weight: Number(phase.weight), taskStatuses: statusesByPhase.get(phase.id) ?? [] })));
+  const overall = snapshot.fromGitHub
+    ? tasks.length > 0
+      ? tasks.filter((task) => task.status === "done").length / tasks.length
+      : 0
+    : overallProgress(phases.map((phase) => ({ weight: Number(phase.weight), taskStatuses: statusesByPhase.get(phase.id) ?? [] })));
   return {
     project,
     eyebrow: eyebrowFor(project, snapshot.members.length),
-    spotlight: buildSpotlight(overall, extras, now),
+    spotlight: buildSpotlight(overall, extras, now, snapshot.fromGitHub ? snapshot.issues : null),
     queue: buildQueueCard(snapshot, people),
     overlaps: buildOverlaps(snapshot, people),
     setup: extras.setupFacts && myRole ? setupProgress(myRole, extras.setupFacts) : null,

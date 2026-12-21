@@ -8,6 +8,7 @@ import {
   parseInviteInput,
   isValidRepoFullName,
   isValidSlug,
+  CLOSED_ONLY_SCORES,
   overallProgress,
   phaseProgress,
   slugify,
@@ -18,6 +19,7 @@ import {
 describe("progress math", () => {
   it("scores task statuses per the spec", () => {
     expect(phaseProgress(["backlog", "ready", "in_progress", "in_review", "done"])).toBeCloseTo((0 + 0 + 0.5 + 0.8 + 1) / 5);
+    expect(phaseProgress(["ready", "in_progress", "in_review", "done"], CLOSED_ONLY_SCORES)).toBe(0.25);
   });
 
   it("counts an empty phase as zero", () => {

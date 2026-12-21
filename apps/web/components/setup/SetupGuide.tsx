@@ -132,18 +132,31 @@ function stepContent(id: SetupStepId, props: SetupGuideProps): StepContent {
         ),
       };
     case "board":
-      return {
-        title: "Look over the board",
-        why: "It's built from the project's spec: every phase, and every task with where it stands.",
-        body: (
-          <div className="flex flex-col gap-3">
-            <p className="body m-0 text-muted">See what&rsquo;s ready to pick up and what&rsquo;s already being worked on. This step is done once you&rsquo;ve opened it.</p>
-            <Link href={`${basePath}/board`} className="orx-btn orx-btn--primary self-start">
-              Open the board
-            </Link>
-          </div>
-        ),
-      };
+      return props.project.repo_full_name
+        ? {
+            title: "Look over the issues",
+            why: "The project's work is its GitHub issues: what's waiting, what's being worked on, what's in review and what's done.",
+            body: (
+              <div className="flex flex-col gap-3">
+                <p className="body m-0 text-muted">See what&rsquo;s ready to pick up and what&rsquo;s already being worked on. This step is done once you&rsquo;ve opened them.</p>
+                <Link href={`${basePath}/issues`} className="orx-btn orx-btn--primary self-start">
+                  Open the issues
+                </Link>
+              </div>
+            ),
+          }
+        : {
+            title: "Look over the board",
+            why: "It's built from the project's spec: every phase, and every task with where it stands.",
+            body: (
+              <div className="flex flex-col gap-3">
+                <p className="body m-0 text-muted">See what&rsquo;s ready to pick up and what&rsquo;s already being worked on. This step is done once you&rsquo;ve opened it.</p>
+                <Link href={`${basePath}/board`} className="orx-btn orx-btn--primary self-start">
+                  Open the board
+                </Link>
+              </div>
+            ),
+          };
     case "clone":
       return {
         title: "Get the code",

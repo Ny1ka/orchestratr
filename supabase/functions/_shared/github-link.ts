@@ -20,6 +20,7 @@ import { signInstallState, verifyInstallState } from "../../../packages/core/src
 import { githubAppJwt } from "../../../packages/core/src/github-app-auth.ts";
 import { parseRepoInput, planRepoSetup, repoSetupPaths, type ProjectConfig } from "../../../packages/core/src/repo-setup.ts";
 import { SPEC_MAX_BYTES, specCandidates } from "../../../packages/core/src/spec.ts";
+import { type GitHubIssueRow, type GitHubMilestoneRow, type GitHubPullRow, issueFromApi, milestoneFromApi, pullFromApi } from "../../../packages/core/src/github.ts";
 import { commitFiles, type GitHubFiles } from "./github-repo.ts";
 
 export type LinkResult = "connected" | "requested" | "not-configured" | "expired" | "not-owner" | "failed";
@@ -63,6 +64,17 @@ export interface LinkStore {
   /** admin: whether the person linking administers the repo (branch protection is theirs to turn on). */
   connect(projectId: string, repo: string, branch: string, installationId: number, admin: boolean): Promise<boolean>;
   recordSetup(projectId: string, done: boolean, note: string | null): Promise<void>;
+  /** When the GitHub copy was last filled in by a full sync (ms since epoch), or null. */
+  syncedAt(projectId: string): Promise<number | null>;
+  /** Replaces the project's GitHub copy with what the repository has now (complete: the listing wasn't cut short). */
+  applySync(projectId: string, copy: GitHubCopy, complete: boolean): Promise<boolean>;
+  recordSyncFailure(projectId: string, note: string): Promise<void>;
+}
+
+export interface GitHubCopy {
+  issues: GitHubIssueRow[];
+  pulls: GitHubPullRow[];
+  milestones: GitHubMilestoneRow[];
 }
 
 export interface LinkDeps {
@@ -528,6 +540,67 @@ async function specFile(request: Request, deps: LinkDeps): Promise<Response> {
   return json({ path, content: new TextDecoder().decode(bytes) });
 }
 
+/** A full sync waits this long after the last one, so opening a page doesn't hammer GitHub. */
+export const SYNC_GAP_MS = 15_000;
+/** Issues and pull requests come 100 to a page; past this many pages the listing is cut short. */
+const SYNC_MAX_PAGES = 50;
+
+/** Every page of a GitHub listing, until a short page or the limit. status is the first failing response's. */
+async function listAll(deps: LinkDeps, url: string, token: string, maxPages: number): Promise<{ items: unknown[]; status: number | null; cut: boolean }> {
+  const items: unknown[] = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const response = await deps.fetch(`${url}${url.includes("?") ? "&" : "?"}per_page=100&page=${page}`, { headers: githubHeaders(token) });
+    if (!response.ok) return { items, status: response.status, cut: true };
+    const body: unknown = await response.json();
+    const pageItems = Array.isArray(body) ? body : [];
+    items.push(...pageItems);
+    if (pageItems.length < 100) return { items, status: null, cut: false };
+  }
+  return { items, status: null, cut: true };
+}
+
+/**
+ * POST /sync { projectId }: fills in the project's copy of the repository's issues, milestones and pull requests.
+ * Any member can ask (the copy is what members see anyway); at most once every 15 seconds.
+ */
+async function syncCopy(request: Request, deps: LinkDeps): Promise<Response> {
+  if (request.method !== "POST") return json({ error: "Use POST." }, 405);
+  const userId = await signedInUser(request, deps);
+  if (!userId) return json({ error: "Sign in again." }, 401);
+  if (!deps.config) return json({ result: "not-configured" satisfies LinkResult });
+  const body = await readBody(request);
+  const project = typeof body.projectId === "string" ? await deps.store.project(body.projectId) : null;
+  if (!project || !(await deps.store.role(project.id, userId))) return json({ result: "not-member" });
+  if (!project.repo_full_name || !project.github_installation_id) return json({ result: "no-repo" });
+  const last = await deps.store.syncedAt(project.id);
+  if (last !== null && deps.now() - last < SYNC_GAP_MS) return json({ result: "recent" });
+
+  const repo = project.repo_full_name;
+  const token = await installationToken(deps, deps.config, project.github_installation_id);
+  if (!token) {
+    await deps.store.recordSyncFailure(project.id, `Orchestratr's GitHub App can't reach ${repo} any more.`);
+    return json({ result: "no-access" });
+  }
+  const base = `https://api.github.com/repos/${repo.split("/").map(encodeURIComponent).join("/")}`;
+  const [milestones, items] = await Promise.all([listAll(deps, `${base}/milestones?state=all`, token, 10), listAll(deps, `${base}/issues?state=all`, token, SYNC_MAX_PAGES)]);
+  const failed = milestones.status ?? items.status;
+  if (failed !== null) {
+    const note =
+      failed === 403 || failed === 404
+        ? "Orchestratr's GitHub App needs permission to read issues. Accept the new permissions for the installation on GitHub."
+        : `GitHub didn't list the issues (HTTP ${failed}). Try again in a minute.`;
+    await deps.store.recordSyncFailure(project.id, note);
+    return json({ result: failed === 403 || failed === 404 ? "no-permission" : "failed", note });
+  }
+  const copy: GitHubCopy = {
+    issues: items.items.map(issueFromApi).filter((row): row is GitHubIssueRow => row !== null),
+    pulls: items.items.map((item) => pullFromApi(item, repo)).filter((row): row is GitHubPullRow => row !== null),
+    milestones: milestones.items.map(milestoneFromApi).filter((row): row is GitHubMilestoneRow => row !== null),
+  };
+  if (!(await deps.store.applySync(project.id, copy, !items.cut && !milestones.cut))) return json({ result: "failed" }, 500);
+  return json({ result: "synced", issues: copy.issues.length, pulls: copy.pulls.length, milestones: copy.milestones.length });
+}
+
 export async function handleGitHubLink(request: Request, deps: LinkDeps): Promise<Response> {
   const url = new URL(request.url);
   const route = url.pathname.replace(/\/+$/, "").split("/").pop();
@@ -535,6 +608,7 @@ export async function handleGitHubLink(request: Request, deps: LinkDeps): Promis
   if (route === "discover") return discover(request, deps);
   if (route === "spec-files") return specFiles(request, deps);
   if (route === "spec-file") return specFile(request, deps);
+  if (route === "sync") return syncCopy(request, deps);
   if (route === "repos") return repos(request, deps);
   if (route === "connect") return connect(request, deps);
   if (request.method !== "GET") return text("Not found.", 404);

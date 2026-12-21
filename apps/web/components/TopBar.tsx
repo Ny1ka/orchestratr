@@ -16,21 +16,34 @@ export interface TopBarProps {
   basePath: string;
   theme: Theme;
   people: AvatarPerson[];
-  /** Open tasks (not Done) for the Board tab, members for the People tab. */
-  counts: { board: number; people: number };
+  /**
+   * Open GitHub issues for the Issues tab (null when the project has no repository), open Orchestratr tasks for the
+   * Board tab, members for the People tab.
+   */
+  counts: { issues: number | null; board: number; people: number };
   canInvite: boolean;
 }
 
-const TABS = [
-  { label: "Home", segment: "" },
-  { label: "Board", segment: "board", count: "board" },
-  { label: "Timeline", segment: "timeline" },
-  { label: "Versions", segment: "versions" },
-  { label: "People", segment: "people", count: "people" },
-] as const;
+type Tab = { label: string; segment: string; count?: "issues" | "board" | "people" };
+
+/**
+ * A project on GitHub works from its issues, so it has an Issues tab; Board (Orchestratr's own tasks) stays only while
+ * it still has open tasks, until they're moved to GitHub. A project without a repository keeps the Board.
+ */
+export function projectTabs(counts: TopBarProps["counts"]): Tab[] {
+  const onGitHub = counts.issues !== null;
+  return [
+    { label: "Home", segment: "" },
+    ...(onGitHub ? [{ label: "Issues", segment: "issues", count: "issues" as const }] : []),
+    ...(!onGitHub || counts.board > 0 ? [{ label: "Board", segment: "board", count: "board" as const }] : []),
+    { label: "Timeline", segment: "timeline" },
+    { label: "Versions", segment: "versions" },
+    { label: "People", segment: "people", count: "people" },
+  ];
+}
 
 /** Wide views scroll under a sticky bar; the home scrolls it away (the design system's rule). */
-const STICKY_SEGMENTS = new Set(["board", "timeline"]);
+const STICKY_SEGMENTS = new Set(["board", "issues", "timeline"]);
 
 /** A <details> menu that closes on Escape, on a click outside, and after choosing an item. */
 function Menu({ label, summary, children, align = "start" }: { label: string; summary: React.ReactNode; children: React.ReactNode; align?: "start" | "end" }) {
@@ -117,9 +130,9 @@ export function TopBar({ user, project, projects, basePath, theme, people, count
         </div>
 
         <nav aria-label="Project views" className="orx-tabs app-topbar__tabs">
-          {TABS.map((tab) => {
+          {projectTabs(counts).map((tab) => {
             const href = tab.segment ? `${basePath}/${tab.segment}` : basePath;
-            const count = "count" in tab ? counts[tab.count] : null;
+            const count = tab.count ? counts[tab.count] : null;
             return (
               <Link key={tab.label} href={href} className="orx-tab" aria-current={segment === tab.segment ? "page" : undefined}>
                 {tab.label}

@@ -254,8 +254,9 @@ The repository picker, the setup commit, merging, branch protection and releases
 1. Create a public GitHub App (Settings > Developer settings > GitHub Apps > New):
    - **Callback URL**: `https://<project-ref>.supabase.co/functions/v1/github-link/callback`. **Setup URL**: `https://<project-ref>.supabase.co/functions/v1/github-link/setup`, with **Redirect on update** ticked. Leave "Request user authorization (OAuth) during installation" off; the function runs that step itself.
    - **Webhook URL**: `https://<project-ref>.supabase.co/functions/v1/github-webhook`, with a random secret.
-   - **Repository permissions**: Administration (read and write, for branch protection), Contents (read and write, for the setup commit), Pull requests (read and write), Workflows (read and write, for the Roblox checks workflow), Checks (read), Commit statuses (read), Metadata (read).
-   - **Events**: Push, Pull request, Check suite, Check run, Status. (Installation events are always sent.)
+   - **Repository permissions**: Administration (read and write, for branch protection), Contents (read and write, for the setup commit), Issues (read and write, for the Issues tab and, later, creating issues from a spec), Pull requests (read and write), Workflows (read and write, for the Roblox checks workflow), Checks (read), Commit statuses (read), Metadata (read).
+   - **Events**: Push, Pull request, Issues, Milestone, Check suite, Check run, Status. (Installation events are always sent.)
+   - Changing an existing App's permissions asks each installation to accept them; until it does, the Issues tab explains what's missing.
 2. Generate a client secret and a private key.
 3. Give the functions the App's details (they stay on Supabase, never in the app): `npx supabase secrets set GITHUB_APP_SLUG=… GITHUB_APP_ID=… GITHUB_APP_PRIVATE_KEY=… GITHUB_APP_CLIENT_ID=… GITHUB_APP_CLIENT_SECRET=… GITHUB_WEBHOOK_SECRET=…`.
 4. Copy `apps/worker/.env.example` to `apps/worker/.env`, fill in `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`, then `pnpm --filter @orchestratr/worker build && pnpm --filter @orchestratr/worker start` on a computer that stays on. It needs Node 22+ and git 2.38+, and keeps one bare mirror per project in `WORKER_DATA_DIR`.

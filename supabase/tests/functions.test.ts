@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { signWebhookBody } from "../../packages/core/src/signing.ts";
 import { PROJECT_CONFIG_PATH, RULES_BLOCK_START } from "../../packages/core/src/index.ts";
 import { handleGitHubLink, type LinkDeps, type LinkProject, type ReachableInstallation, type SharedRepo } from "../functions/_shared/github-link.ts";
-import { handleGitHubWebhook, MAX_BODY_BYTES } from "../functions/_shared/github-webhook.ts";
+import { copyChangeFor, type CopyChange, handleGitHubWebhook, MAX_BODY_BYTES } from "../functions/_shared/github-webhook.ts";
 
 const FUNCTION_URL = "https://ref.supabase.co/functions/v1/github-link";
 const PROJECT: LinkProject = { id: "p1", slug: "skyrun", name: "Skyrun", template: "roblox", repo_full_name: null, default_branch: "main", github_installation_id: null };
@@ -121,6 +121,9 @@ function setup(
       recordSetup: async (projectId, done, note) => {
         setups.push([projectId, done, note]);
       },
+      syncedAt: async () => null,
+      applySync: async () => true,
+      recordSyncFailure: async () => undefined,
     },
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
@@ -455,6 +458,7 @@ describe("github-webhook function", () => {
         deps.saved.push(args);
         return true;
       },
+      applyCopy: async () => true,
     });
     return { status: response.status, saved: deps.saved };
   };
@@ -485,9 +489,139 @@ describe("github-webhook function", () => {
     });
     const response = await handleGitHubWebhook(
       new Request("https://ref.supabase.co/functions/v1/github-webhook", { method: "POST", body: big, duplex: "half" } as RequestInit),
-      { secret, log: () => undefined, saveDelivery: async () => true },
+      { secret, log: () => undefined, saveDelivery: async () => true, applyCopy: async () => true },
     );
     expect(response.status).toBe(413);
     expect((await deliver("{}", {}, { secret: null as unknown as string, saved: [] })).status).toBe(503);
+  });
+});
+
+describe("github-link: syncing the GitHub copy", () => {
+  const connected: LinkProject = { ...PROJECT, repo_full_name: "Ny1ka/skyrun", github_installation_id: 77 };
+  const issueItem = (number: number, extra: Record<string, unknown> = {}) => ({ number, title: `Issue ${number}`, state: "open", html_url: `https://github.com/Ny1ka/skyrun/issues/${number}`, user: { login: "nia" }, assignees: [], labels: [], milestone: null, comments: 0, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", closed_at: null, ...extra });
+
+  function syncSetup({ issuesStatus = 200, issueCount = 3, syncedAt = null as number | null } = {}) {
+    const base = setup();
+    const applied: { copy: Parameters<LinkDeps["store"]["applySync"]>[1]; complete: boolean }[] = [];
+    const failures: string[] = [];
+    const listed: string[] = [];
+    const deps: LinkDeps = {
+      ...base.deps,
+      store: {
+        ...base.deps.store,
+        project: async (id) => (id === connected.id ? connected : null),
+        syncedAt: async () => syncedAt,
+        applySync: async (_projectId, copy, complete) => {
+          applied.push({ copy, complete });
+          return true;
+        },
+        recordSyncFailure: async (_projectId, note) => {
+          failures.push(note);
+        },
+      },
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/repos/Ny1ka/skyrun/issues" || url.pathname === "/repos/Ny1ka/skyrun/milestones") {
+          expect(new Headers(init?.headers).get("authorization")).toBe("Bearer inst-77");
+          listed.push(`${url.pathname} page ${url.searchParams.get("page")}`);
+          if (url.pathname.endsWith("/milestones")) return Response.json([{ number: 1, title: "Stage 0", state: "open", due_on: null, open_issues: 1, closed_issues: 0, html_url: "m", updated_at: "t" }]);
+          if (issuesStatus !== 200) return Response.json({ message: "Resource not accessible by integration" }, { status: issuesStatus });
+          const page = Number(url.searchParams.get("page"));
+          const start = (page - 1) * 100;
+          const items: Record<string, unknown>[] = Array.from({ length: Math.max(0, Math.min(100, issueCount - start)) }, (_, index) => issueItem(start + index + 1));
+          if (page === 1 && items.length > 0) items[0] = { ...issueItem(1), pull_request: { merged_at: null }, body: "Fixes #2" };
+          return Response.json(items);
+        }
+        return base.deps.fetch(input, init);
+      }) as typeof fetch,
+    };
+    return { deps, applied, failures, listed };
+  }
+
+  it("lists every issue, pull request and milestone and replaces the copy, for any member", async () => {
+    const { deps, applied } = syncSetup();
+    const synced = await post(deps, "sync", "ben-jwt", { projectId: "p1" });
+    expect(synced.body).toEqual({ result: "synced", issues: 2, pulls: 1, milestones: 1 });
+    expect(applied[0]!.complete).toBe(true);
+    expect(applied[0]!.copy.pulls[0]).toMatchObject({ number: 1, closes: [2] });
+    expect(applied[0]!.copy.issues.map((issue) => issue.number)).toEqual([2, 3]);
+  });
+
+  it("pages through big repositories", async () => {
+    const { deps, applied, listed } = syncSetup({ issueCount: 250 });
+    expect((await post(deps, "sync", "owner-jwt", { projectId: "p1" })).body.result).toBe("synced");
+    expect(listed.filter((line) => line.includes("/issues"))).toEqual(["/repos/Ny1ka/skyrun/issues page 1", "/repos/Ny1ka/skyrun/issues page 2", "/repos/Ny1ka/skyrun/issues page 3"]);
+    expect(applied[0]!.copy.issues).toHaveLength(249);
+  });
+
+  it("explains a missing issues permission, and waits between syncs", async () => {
+    const refused = syncSetup({ issuesStatus: 403 });
+    const result = await post(refused.deps, "sync", "owner-jwt", { projectId: "p1" });
+    expect(result.body.result).toBe("no-permission");
+    expect(refused.failures[0]).toMatch(/needs permission to read issues/);
+    expect(refused.applied).toEqual([]);
+    const recent = syncSetup({ syncedAt: 1_000_000 - 5_000 });
+    expect((await post(recent.deps, "sync", "owner-jwt", { projectId: "p1" })).body).toEqual({ result: "recent" });
+  });
+
+  it("is for signed-in members of connected projects only", async () => {
+    const { deps } = syncSetup();
+    expect((await post(deps, "sync", null, { projectId: "p1" })).status).toBe(401);
+    expect((await post(deps, "sync", "owner-jwt", { projectId: "other" })).body).toEqual({ result: "not-member" });
+    const unlinked = setup();
+    expect((await post(unlinked.deps, "sync", "owner-jwt", { projectId: "p1" })).body).toEqual({ result: "no-repo" });
+  });
+});
+
+describe("github-webhook: keeping the GitHub copy current", () => {
+  const secret = "hook-secret";
+  const base = { repository: { full_name: "Ny1ka/skyrun" }, installation: { id: 77 } };
+
+  async function deliver(event: string, payload: unknown, applyOk = true) {
+    const body = JSON.stringify(payload);
+    const applied: CopyChange[] = [];
+    const saved: string[] = [];
+    const response = await handleGitHubWebhook(
+      new Request("https://ref.supabase.co/functions/v1/github-webhook", {
+        method: "POST",
+        body,
+        headers: { "x-hub-signature-256": await signWebhookBody(secret, body), "x-github-event": event, "x-github-delivery": `d-${event}` },
+      }),
+      {
+        secret,
+        log: () => undefined,
+        saveDelivery: async (_id, name) => {
+          saved.push(name);
+          return true;
+        },
+        applyCopy: async (change) => {
+          applied.push(change);
+          return applyOk;
+        },
+      },
+    );
+    return { status: response.status, applied, saved };
+  }
+
+  it("applies issue and milestone events at once, without storing them for the worker", async () => {
+    const opened = await deliver("issues", { ...base, action: "opened", issue: { number: 4, title: "Camera", state: "open", user: { login: "nia" }, assignees: [], labels: [] } });
+    expect(opened).toMatchObject({ status: 200, saved: [], applied: [{ repo: "Ny1ka/skyrun", installation: 77, kind: "issue", removed: false, item: { number: 4, title: "Camera" } }] });
+    const deleted = await deliver("milestone", { ...base, action: "deleted", milestone: { number: 2 } });
+    expect(deleted.applied).toEqual([{ repo: "Ny1ka/skyrun", installation: 77, kind: "milestone", removed: true, item: { number: 2 } }]);
+  });
+
+  it("applies pull requests and still stores them for the merge worker", async () => {
+    const result = await deliver("pull_request", { ...base, action: "opened", pull_request: { number: 9, title: "Camera", state: "open", merged: false, body: "Closes #4", head: { ref: "orx/4-camera" } } });
+    expect(result).toMatchObject({ status: 202, saved: ["pull_request"], applied: [{ kind: "pull", item: { number: 9, closes: [4] } }] });
+  });
+
+  it("answers 500 when the copy couldn't be updated, so the failure shows in GitHub's delivery log", async () => {
+    expect((await deliver("issues", { ...base, action: "edited", issue: { number: 4, title: "x", state: "open" } }, false)).status).toBe(500);
+  });
+
+  it("ignores events it can't place", () => {
+    expect(copyChangeFor("issues", { action: "opened", issue: { number: 1 } })).toBeNull();
+    expect(copyChangeFor("star", base)).toBeNull();
+    expect(copyChangeFor("issues", { ...base, action: "transferred", issue: { number: 3 } })).toMatchObject({ removed: true, item: { number: 3 } });
   });
 });

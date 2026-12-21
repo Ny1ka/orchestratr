@@ -9,7 +9,7 @@ import type { HomeView } from "@/lib/views";
 const CLAIM_COMMAND = "orx claim";
 
 function progressSummary(view: HomeView): string {
-  const parts = [`${view.doneCount} of ${view.taskCount} tasks done`];
+  const parts = [view.spotlight.workNoun === "issue" ? `${view.doneCount} of ${view.taskCount} issues closed` : `${view.doneCount} of ${view.taskCount} tasks done`];
   const current = view.currentPhaseIndex >= 0 ? view.phases[view.currentPhaseIndex] : undefined;
   if (current) parts.push(`Phase ${view.currentPhaseIndex + 1} of ${view.phases.length}, ${current.name}`);
   else if (view.inProgressCount > 0) parts.push(`${view.inProgressCount} in progress`);
@@ -67,7 +67,12 @@ export function ProjectHome({ view, basePath }: { view: HomeView; basePath: stri
       ) : (
         <section aria-label="Phases" className="grid gap-4" style={{ gridTemplateColumns: `repeat(${Math.min(view.phases.length, 6)}, minmax(0, 1fr))` }}>
           {view.phases.map((phase) => (
-            <Link key={phase.id} href={`${basePath}/board?phase=${phase.id}`} className="no-underline" aria-label={`${phase.name}: open on the board`}>
+            <Link
+              key={phase.id}
+              href={phase.id.startsWith("milestone:") ? `${basePath}/issues?milestone=${phase.id.slice("milestone:".length)}` : `${basePath}/board?phase=${phase.id}`}
+              className="no-underline"
+              aria-label={`${phase.name}: open its ${phase.id.startsWith("milestone:") ? "issues" : "tasks on the board"}`}
+            >
               <PhaseCard
                 name={phase.name}
                 status={phase.status}

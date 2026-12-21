@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { ProjectShell } from "@/components/ProjectShell";
 import { RealtimeRefresh } from "@/components/RealtimeRefresh";
+import { GitHubAutoSync } from "@/components/issues/GitHubAutoSync";
 import { DeletionBanner } from "@/components/project/DeletionBanner";
 import { getDeletionApprovals, getMyProjects, getMyRole, getProjectSnapshot, requireUser } from "@/lib/data";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
@@ -24,6 +25,7 @@ export default async function ProjectLayout({ children, params }: { children: Re
       {...buildShellView(snapshot, myRole)}
     >
       <RealtimeRefresh projectId={snapshot.project.id} />
+      {snapshot.project.repo_full_name ? <GitHubAutoSync projectId={snapshot.project.id} slug={snapshot.project.slug} syncedAt={snapshot.project.github_synced_at ?? null} /> : null}
       {children}
     </ProjectShell>
   );

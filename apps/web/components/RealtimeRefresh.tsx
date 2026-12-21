@@ -4,7 +4,21 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-const WATCHED_TABLES = ["tasks", "claims", "phases", "areas", "sync_reports", "merge_queue", "events", "memberships", "projects", "releases"] as const;
+const WATCHED_TABLES = [
+  "tasks",
+  "claims",
+  "phases",
+  "areas",
+  "sync_reports",
+  "merge_queue",
+  "events",
+  "memberships",
+  "projects",
+  "releases",
+  "github_issues",
+  "github_pulls",
+  "github_milestones",
+] as const;
 /** A burst of changes (an import, an agent saving files) becomes one redraw at the end of it. */
 const REFRESH_DEBOUNCE_MS = 300;
 /** And redraws come at most this often, however busy the project is. */

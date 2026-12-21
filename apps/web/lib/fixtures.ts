@@ -1,4 +1,4 @@
-import type { SetupFacts, TaskStatus } from "@orchestratr/core";
+import type { GitHubIssueRow, GitHubMilestoneRow, GitHubPullRow, SetupFacts, TaskStatus } from "@orchestratr/core";
 import type { EventRow, PeopleActivity, ProjectSnapshot, ReleaseRow, TaskRow } from "@/lib/types";
 
 /** The seeded demo project as in-memory rows, for the development-only preview routes. */
@@ -51,6 +51,43 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
     ...["Analytics events", "Store page assets", "Moderation tools", "Launch checklist"].map((title, index) => task(20 + index, title, "backlog", phase.launch)),
   ];
 
+  // The same work as GitHub issues and milestones: what a project connected to GitHub shows.
+  const repoUrl = "https://github.com/example/blockstrike";
+  const people = { nia: { login: "nia-w", avatar_url: null }, aidan: { login: "aidank", avatar_url: null }, noor: { login: "noor-o", avatar_url: null } };
+  const milestoneOf: Record<string, number> = { [phase.prototype]: 1, [phase.core]: 2, [phase.polish]: 3, [phase.launch]: 4 };
+  const assigneesOf: Record<number, GitHubIssueRow["assignees"]> = { 42: [people.nia], 47: [people.aidan], 39: [people.noor] };
+  const labelsOf: Record<number, GitHubIssueRow["labels"]> = { 42: [{ name: "gameplay", color: "1d76db" }], 39: [{ name: "weapons", color: "e99695" }], 46: [{ name: "good first issue", color: "7057ff" }], 44: [{ name: "economy", color: "0e8a16" }] };
+  const issues: GitHubIssueRow[] = tasks.map((entry) => ({
+    number: entry.number,
+    title: entry.title,
+    state: entry.status === "done" ? "closed" : "open",
+    state_reason: entry.status === "done" ? "completed" : null,
+    html_url: `${repoUrl}/issues/${entry.number}`,
+    author_login: "nia-w",
+    assignees: assigneesOf[entry.number] ?? [],
+    labels: labelsOf[entry.number] ?? [],
+    milestone_number: entry.phase_id ? (milestoneOf[entry.phase_id] ?? null) : null,
+    comments: entry.number % 4,
+    created_at: ago(60 * 24 * 10),
+    updated_at: ago(entry.number),
+    closed_at: entry.status === "done" ? ago(60 * 24) : null,
+  }));
+  const pulls: GitHubPullRow[] = [
+    { number: 48, title: "Recoil patterns per weapon", state: "open", merged: false, draft: false, html_url: `${repoUrl}/pull/48`, author_login: "noor-o", closes: [39], created_at: ago(300), updated_at: ago(20) },
+  ];
+  const milestone = (number: number, title: string, state: "open" | "closed", dueInDays: number | null): GitHubMilestoneRow => ({
+    number,
+    title,
+    description: "",
+    state,
+    due_on: dueInDays === null ? null : new Date(now.getTime() + dueInDays * 86_400_000).toISOString(),
+    open_issues: issues.filter((issue) => issue.milestone_number === number && issue.state === "open").length,
+    closed_issues: issues.filter((issue) => issue.milestone_number === number && issue.state === "closed").length,
+    html_url: `${repoUrl}/milestone/${number}`,
+    updated_at: ago(60),
+  });
+  const milestones = [milestone(1, "Prototype", "closed", -20), milestone(2, "Core gameplay", "open", 20), milestone(3, "Polish", "open", 34), milestone(4, "Launch", "open", 42)];
+
   return {
     project: {
       id: "demo",
@@ -67,6 +104,8 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
       repo_setup_note: null,
       deletion_requested_at: null,
       deletion_requested_by: null,
+      github_synced_at: ago(2),
+      github_sync_note: null,
       created_at: ago(60 * 24 * 48),
     },
     members: [
@@ -111,6 +150,9 @@ export function demoSnapshot(now: Date = new Date()): ProjectSnapshot {
       { id: 2, type: "claim_started", actor_id: users.noor.id, payload_json: { title: "Weapon recoil patterns" }, created_at: ago(65) },
       { id: 1, type: "release_created", actor_id: null, payload_json: { tag: "v0.4.2" }, created_at: ago(120) },
     ],
+    issues,
+    pulls,
+    milestones,
   };
 }
 

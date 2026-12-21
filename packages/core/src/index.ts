@@ -26,3 +26,4 @@ export * from "./orx-session";
 export * from "./deletion";
 export * from "./spec";
 export * from "./spec-analysis";
+export * from "./github";

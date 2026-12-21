@@ -72,3 +72,16 @@ export async function connectRepo(projectId: string, slug: string, repo: string)
     note: typeof data.note === "string" ? data.note : null,
   };
 }
+
+export type SyncOutcome = "synced" | "recent" | "no-permission" | "no-access" | "no-repo" | "failed";
+
+/** Fills in the project's copy of its GitHub issues, milestones and pull requests now. Any member. */
+export async function syncGitHubCopy(projectId: string, slug: string): Promise<{ result: SyncOutcome; note: string | null }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke<{ result?: unknown; note?: unknown }>("github-link/sync", { body: { projectId } });
+  if (error || !data) return { result: "failed", note: "Orchestratr couldn't reach GitHub just now." };
+  const known: SyncOutcome[] = ["synced", "recent", "no-permission", "no-access", "no-repo"];
+  const result = known.find((value) => value === data.result) ?? "failed";
+  if (result === "synced") revalidatePath(`/p/${slug}`, "layout");
+  return { result, note: typeof data.note === "string" ? data.note : null };
+}

@@ -1,3 +1,4 @@
+import type { GitHubIssueRow, GitHubMilestoneRow, GitHubPullRow } from "@orchestratr/core";
 import type { AgentKind, MemberRole, PhaseStatus, SyncResult, TaskStatus } from "@orchestratr/core";
 
 export interface ProjectRow {
@@ -20,6 +21,10 @@ export interface ProjectRow {
   deletion_requested_at: string | null;
   deletion_requested_by: string | null;
   created_at?: string;
+  /** When the copy of the repository's issues was last filled in by a full sync; null before the first. */
+  github_synced_at?: string | null;
+  /** Why the last sync didn't work, when it didn't. */
+  github_sync_note?: string | null;
 }
 
 /** One of the person's projects, for their account settings. */
@@ -154,6 +159,10 @@ export interface ProjectSnapshot {
   syncReports: SyncReportRow[];
   mergeQueue: MergeQueueRow[];
   events: EventRow[];
+  /** The copy of the GitHub repository's work (empty until the first sync). */
+  issues: GitHubIssueRow[];
+  pulls: GitHubPullRow[];
+  milestones: GitHubMilestoneRow[];
 }
 
 /** What the People view needs beyond the snapshot: recent finishing events and which agents each person has used. */

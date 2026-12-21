@@ -2,6 +2,7 @@ import { parseChartRange } from "@orchestratr/core";
 import { ProjectHome } from "@/components/home/ProjectHome";
 import { assertDevPreview } from "@/lib/dev";
 import { demoChartMerges, demoChartReleases, demoPeopleActivity, demoSetupFacts, demoSnapshot } from "@/lib/fixtures";
+import { withGitHubWork } from "@/lib/github-work";
 import { buildHomeView } from "@/lib/views";
 
 /** ?setup=partial previews the home before setup is finished. */
@@ -11,7 +12,7 @@ export default async function DevProjectHomePage({ searchParams }: { searchParam
   const now = new Date();
   const snapshot = demoSnapshot(now);
   const facts = setup === "partial" ? { ...demoSetupFacts(), githubLinked: false, boardSeen: false, invitesSeen: false, agentsReady: false, iClaimed: false } : demoSetupFacts();
-  const view = buildHomeView(snapshot, "owner", now, {
+  const view = buildHomeView(withGitHubWork(snapshot), "owner", now, {
     merges: demoChartMerges(now),
     releases: demoChartReleases(now),
     weekEvents: demoPeopleActivity(now).recentEvents,
