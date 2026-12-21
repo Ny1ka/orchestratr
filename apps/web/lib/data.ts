@@ -76,7 +76,12 @@ export const getProjectBySlug = cache(async (slug: string): Promise<ProjectRow> 
   return data as ProjectRow;
 });
 
+// Snapshots loaded during this request, by project id, so later lookups (members, my role) reuse them.
+const loadedSnapshots = cache(() => new Map<string, ProjectSnapshot>());
+
 export const getMembers = cache(async (projectId: string): Promise<MemberRow[]> => {
+  const loaded = loadedSnapshots().get(projectId);
+  if (loaded) return loaded.members;
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("memberships")
@@ -147,64 +152,15 @@ export async function getMyGitHubConnections(): Promise<GitHubConnectionRow[]> {
 
 const SNAPSHOT_EVENT_LIMIT = 50;
 
+/** Everything a project page shows, in one round trip (project_snapshot, migration 20261221000015). */
 export const getProjectSnapshot = cache(async (slug: string): Promise<ProjectSnapshot> => {
-  const project = await getProjectBySlug(slug);
   const supabase = await createClient();
-  const [members, phases, areas, tasks, claims, mergeQueue, events] = await Promise.all([
-    getMembers(project.id),
-    supabase.from("phases").select("id, name, order, weight, target_date, status").eq("project_id", project.id).order("order"),
-    supabase.from("areas").select("id, name, globs, exclusive").eq("project_id", project.id).order("name"),
-    supabase
-      .from("tasks")
-      .select("id, number, title, description, status, order, phase_id, area_ids, assignee_id, updated_at")
-      .eq("project_id", project.id),
-    supabase
-      .from("claims")
-      .select("id, task_id, user_id, agent, branch, started_at, last_heartbeat")
-      .eq("project_id", project.id)
-      .eq("state", "active"),
-    supabase
-      .from("merge_queue")
-      .select("claim_id, position, state, updated_at")
-      .eq("project_id", project.id)
-      .in("state", ["queued", "rebasing", "checking", "bounced"]),
-    supabase
-      .from("events")
-      .select("id, type, actor_id, payload_json, created_at")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: false })
-      .limit(SNAPSHOT_EVENT_LIMIT),
-  ]);
-  for (const result of [phases, areas, tasks, claims, mergeQueue, events]) {
-    if (result.error) throw result.error;
-  }
-
-  const activeClaims = (claims.data ?? []) as ClaimRow[];
-  let syncReports: SyncReportRow[] = [];
-  if (activeClaims.length > 0) {
-    const reports = await supabase
-      .from("sync_reports")
-      .select("claim_id, result, details_json, created_at")
-      .in(
-        "claim_id",
-        activeClaims.map((claim) => claim.id),
-      )
-      .order("created_at", { ascending: false });
-    if (reports.error) throw reports.error;
-    syncReports = (reports.data ?? []) as SyncReportRow[];
-  }
-
-  return {
-    project,
-    members,
-    phases: (phases.data ?? []) as PhaseRow[],
-    areas: (areas.data ?? []) as AreaRow[],
-    tasks: (tasks.data ?? []) as TaskRow[],
-    claims: activeClaims,
-    syncReports,
-    mergeQueue: (mergeQueue.data ?? []) as MergeQueueRow[],
-    events: (events.data ?? []) as EventRow[],
-  };
+  const { data, error } = await supabase.rpc("project_snapshot", { target_slug: slug, event_limit: SNAPSHOT_EVENT_LIMIT });
+  if (error) throw error;
+  if (!data) notFound();
+  const snapshot = data as ProjectSnapshot;
+  loadedSnapshots().set(snapshot.project.id, snapshot);
+  return snapshot;
 });
 
 export async function getInvites(projectId: string): Promise<InviteRow[]> {

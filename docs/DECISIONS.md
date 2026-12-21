@@ -208,3 +208,20 @@ A real game-design spec (17 numbered sections, a stage table, catalog tables, op
 - **Phases** from earlier imports left empty are removed, and the plan's phases are put first, in its order.
 - **The app offers it, checked, when reading the same spec again** (Read it again, or the same path) and unchecked for a different file, which would otherwise wipe the first spec's untouched tasks. The preview counts moves, removals and kept tasks with the same rules (`previewImport(..., { replaceEarlier })`).
 - Agents get the same option on `import_plan`.
+
+## Orchestratr becomes a visual overview of the GitHub repository (Dec 21)
+
+The team found two lists of work confusing, for themselves and for their agents: Orchestratr tasks beside GitHub issues. GitHub becomes the source of truth for work; Orchestratr shows the project's progress and coordinates agents on top of it. Decided with the team:
+
+- **Columns come from GitHub**: open and unassigned is To do; assigned or claimed by an agent is In progress; a linked pull request open is In review; closed is Done. No status labels, no GitHub Projects (user-owned Projects need extra permissions).
+- **Phases are GitHub milestones**, with their due dates; progress is closed out of total.
+- **A spec creates issues** (and milestones) after a preview. Existing Orchestratr tasks are converted into issues once, with a preview; then the separate task list goes.
+- **Agent coordination stays, tied to issues**: claiming assigns the issue and gives it a branch; file-area locks and the merge queue key off issues.
+
+Built in milestones, each reviewed before the next: G1 speed, G2 read from GitHub, G3 write to GitHub, G4 agents on issues.
+
+**G1: speed.** Friends found the app slow and unresponsive. Each project page waited on three or four Supabase round trips in a row (~0.1-0.2 s each, ~0.45 s on a fresh connection) with nothing on screen, and every agent heartbeat redrew every open page.
+
+- `project_snapshot(slug)` (migration `20261221000015`) returns everything a project page shows in one call, `security invoker` so row-level security decides exactly as the separate queries did. A test checks it against them. The members it loads also answer "my role" for the rest of the request.
+- `app/p/[slug]/loading.tsx` shows the page's shape the moment a tab is clicked.
+- The live refresh ignores heartbeats (an active claim staying active), waits for a burst of changes to end, redraws at most every 1.5 s, and waits while the window is hidden.

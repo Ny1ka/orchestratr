@@ -316,3 +316,13 @@ a { color: inherit; }
 .spec-import__replace { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--text-muted); cursor: pointer; }
 .spec-import__replace input { margin-top: 3px; accent-color: var(--signal); }
 .invite-extend { width: auto; padding-block: 2px; }
+
+/* Loading: the page's shape at once, while its data arrives. */
+.page-skeleton { display: flex; flex-direction: column; gap: var(--space-5); }
+.page-skeleton__bar { height: 14px; border-radius: var(--radius-xs); background: var(--surface-raised); animation: page-skeleton-pulse 1.4s ease-in-out infinite; }
+.page-skeleton__bar--title { width: 220px; height: 22px; }
+.page-skeleton__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-3); }
+.page-skeleton__card { height: 96px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); animation: page-skeleton-pulse 1.4s ease-in-out infinite; }
+.page-skeleton__panel { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+@keyframes page-skeleton-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .page-skeleton__bar, .page-skeleton__card { animation: none; } }
